@@ -15,6 +15,7 @@
  */
 package io.zeromagic.doorman.kubernetes.events;
 
+import io.fabric8.kubernetes.client.KubernetesClientException;
 import io.fabric8.kubernetes.client.informers.ResourceEventHandler;
 import io.avaje.inject.PostConstruct;
 import io.avaje.inject.PreDestroy;
@@ -42,7 +43,15 @@ public class ScalingPolicyInformer implements ResourceEventHandler<ScalingPolicy
 
     @PostConstruct
     void start() {
-        informerHandle = facade.inform(ScalingPolicy.class, this);
+        try {
+            informerHandle = facade.inform(ScalingPolicy.class, this);
+        } catch (KubernetesClientException e) {
+            if (e.getCode() == 404) {
+                LOG.warn("ScalingPolicy CRD not found; scaling policy informer disabled until CRD is installed.");
+                return;
+            }
+            throw e;
+        }
     }
 
     @PreDestroy

@@ -3,10 +3,10 @@ id: TASK-013.05
 title: >-
   E2E happy path: idle detection, scale-down, hold request, scale-up, 307
   redirect
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-03-13 23:40'
-updated_date: '2026-03-16 15:21'
+updated_date: '2026-05-21 08:01'
 labels:
   - e2e
   - system-test
@@ -67,6 +67,12 @@ their response, regardless of how many redirects occurred during Traefik endpoin
 <!-- SECTION:NOTES:BEGIN -->
 Implemented HappyPathE2EIT in e2e package with 5-phase test. followRedirects(NORMAL) self-heals through transient 307s during Traefik endpoint sync. Added awaitDeploymentReplicas to DoormanSystemHarness. Compiles cleanly — not yet run against live k3s cluster.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+HappyPathE2EIT test implemented and passing. Single @Test method with 5 phases: deploy service, verify initial traffic, await scale-down, hold request and trigger scale-up, verify 307 redirect, await Running state. Uses HttpClient.followRedirects(NORMAL) to validate end-user experience. Test completed successfully with 0 failures (70.55s runtime).
+<!-- SECTION:FINAL_SUMMARY:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->

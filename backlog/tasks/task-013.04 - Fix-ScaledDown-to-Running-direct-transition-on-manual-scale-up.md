@@ -1,10 +1,10 @@
 ---
 id: TASK-013.04
 title: 'Fix: ScaledDown to Running direct transition on manual scale-up'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-03-13 23:40'
-updated_date: '2026-03-16 15:21'
+updated_date: '2026-05-21 08:01'
 labels:
   - bug
   - scaling
@@ -58,6 +58,12 @@ return false;
 - [ ] #4 Unit tests: onDeploymentReady_whenScaledDown_transitionsToRunning, onDeploymentReady_whenScaledDown_patchesStatusToRunning
 - [ ] #5 Subsequent awaitReady() after ScaledDown-to-Running returns a pre-completed future immediately
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Duplicate of TASK-013.03. Both tasks address the same state machine fix: allowing ScaledDown → Running direct transition when deployment becomes ready without a pending awaitReady() call. The fix has been consolidated in TASK-013.03.
+<!-- SECTION:FINAL_SUMMARY:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->

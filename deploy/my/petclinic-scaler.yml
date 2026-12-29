@@ -1,0 +1,11 @@
+apiVersion: doorman.zeromagic.io/v1alpha1
+kind: ScalingPolicy
+metadata:
+  name: petclinic
+  namespace: 4876-5250
+spec:
+  serviceName: petclinic-jakartaee
+  deploymentName: petclinic-jakartaee
+  ingressName: petclinic-jakartaee
+  idleTimeout: 30s
+

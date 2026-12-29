@@ -1,10 +1,10 @@
 ---
 id: TASK-013.08
 title: 'Traefik v3 compatibility: run E2E suite against k3s v1.32+ with Traefik v3'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-03-13 23:41'
-updated_date: '2026-03-16 15:21'
+updated_date: '2026-05-21 08:13'
 labels:
   - e2e
   - system-test
@@ -54,6 +54,12 @@ Add Traefik v3 compatibility: run the same E2E test suite against k3s v1.32+ whi
 - [ ] #4 All E2E happy-path scenarios from TASK-013.05 pass with Traefik v3
 - [ ] #5 Differences in label format between v2 and v3 are documented
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Invalid - k3s v1.36.0-k3s1 already ships with Traefik v3.6.13. The codebase is already running against Traefik v3 in tests. Traefik v2 compatibility testing is covered by a separate task (TASK-019).
+<!-- SECTION:FINAL_SUMMARY:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->

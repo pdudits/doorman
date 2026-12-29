@@ -1,0 +1,17 @@
+resources:
+  - ../demo
+
+namespace: doorman-demo
+patches:
+  - target:
+      kind: Ingress
+      name: echo
+    patch: |-
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: echo
+      spec:
+        ingressClassName: traefik-cloud-head
+        rules:
+          - host: doorman-demo.payara.app
