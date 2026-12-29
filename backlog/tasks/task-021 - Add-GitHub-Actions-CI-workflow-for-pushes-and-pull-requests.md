@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@pdudits'
 created_date: '2026-12-29T15:06:20Z'
-updated_date: '2026-12-29T15:06:43Z'
+updated_date: '2026-12-29T16:09:58Z'
 field_updated_at:
   status: '2026-12-29T15:06:43.013Z'
   assignee: '2026-12-29T15:06:31.928Z'
-  content: '2026-12-29T15:06:42.955Z'
+  content: '2026-12-29T16:09:58.389Z'
 labels:
   - ci
   - github-actions
@@ -69,6 +69,8 @@ The repository has no CI workflow, so builds/tests only run locally. Add a GitHu
 
 <!-- SECTION:NOTES:BEGIN -->
 Added .github/workflows/ci.yml with push (main/master) and pull_request triggers, concurrency cancellation, contents: read permissions, JDK 21 Temurin + Maven cache, and two jobs: verify-k3s (mvn -B verify -Pk3s) and blackbox-k3s (mvn -B verify -Pblackbox -Pk3s). Documented CI badge and workflow behavior in README. YAML validated locally.
+
+CI initially failed on GitHub ubuntu-latest Docker Engine 29 because Testcontainers 1.21.3 negotiated Docker API 1.32. Upgraded org.testcontainers:k3s to 1.21.4 (9c45db6), then hardened k3s Testcontainers startup timeout/attempts and updated actions to checkout@v5/setup-java@v5 (64b82d2). Final CI run 52558833716 is green: Unit and integration tests (k3s) 8m02s, Blackbox deployed Doorman E2E (k3s) 2m06s.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
