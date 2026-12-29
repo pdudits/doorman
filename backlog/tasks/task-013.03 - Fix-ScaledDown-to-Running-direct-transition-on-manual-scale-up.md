@@ -5,11 +5,11 @@ status: Done
 assignee:
   - '@pdudits'
 created_date: '2026-03-13T23:38:00Z'
-updated_date: '2026-12-29T12:06:15Z'
+updated_date: '2026-12-29T12:06:46Z'
 field_updated_at:
   status: '2026-12-29T12:06:15.876Z'
   assignee: '2026-12-29T11:48:29.913Z'
-  content: '2026-12-29T12:06:15.935Z'
+  content: '2026-12-29T12:06:46.223Z'
 labels:
   - bug
   - scaling
@@ -118,6 +118,8 @@ Added integration coverage in ScaledApplicationRegistryIT (manual scale-up from 
 Full podman-kind verify exposed a pre-existing race in EndpointRegistrarIT setup (Service created before Kubernetes controller created classic Endpoints); stabilized setup by waiting for Endpoints creation and verified EndpointRegistrarIT passes on podman-kind.
 
 Full Podman verification completed after EndpointRegistrarIT flake fix: DOCKER_HOST=unix://<podman socket> mvn verify -Ppodman-kind — 143 unit tests and 16 IT tests green.
+
+Committed TASK-013.03 fix as de6fa8e and EndpointRegistrarIT stabilization as 7e88c67. Full mvn verify -Ppodman-kind green: 143 unit tests + 16 IT tests.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
