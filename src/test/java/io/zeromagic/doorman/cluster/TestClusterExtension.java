@@ -135,6 +135,11 @@ public class TestClusterExtension implements BeforeAllCallback, AfterAllCallback
         fixture.createScalingPolicy(namespace, name, serviceName, deploymentName, ingressName);
     }
 
+    public void createScalingPolicy(String namespace, String name, String serviceName,
+                                    String deploymentName, String ingressName, String idleTimeout) {
+        fixture.createScalingPolicy(namespace, name, serviceName, deploymentName, ingressName, idleTimeout);
+    }
+
     public void createProxyService(String namespace, String name, DoormanConfig config) {
         fixture.createProxyService(namespace, name, config);
     }

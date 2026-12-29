@@ -25,6 +25,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.function.IntPredicate;
+import java.util.function.Predicate;
 
 /**
  * Sends HTTP requests with retries so E2E tests don't depend on fixed sleeps while the
@@ -40,6 +41,14 @@ public final class HttpRequestRetry {
     public static HttpResponse<String> sendUntil(HttpClient http, URI uri, String description,
                                                  Duration overallTimeout, Duration requestTimeout,
                                                  IntPredicate acceptedStatus) throws Exception {
+        return sendUntilResponse(http, uri, description, overallTimeout, requestTimeout,
+                response -> acceptedStatus.test(response.statusCode()));
+    }
+
+    public static HttpResponse<String> sendUntilResponse(HttpClient http, URI uri, String description,
+                                                         Duration overallTimeout, Duration requestTimeout,
+                                                         Predicate<HttpResponse<String>> acceptedResponse)
+            throws Exception {
         Instant deadline = Instant.now().plus(overallTimeout);
         int attempt = 0;
         HttpResponse<String> lastResponse = null;
@@ -52,7 +61,7 @@ public final class HttpRequestRetry {
                         HttpRequest.newBuilder(uri).timeout(requestTimeout).GET().build(),
                         HttpResponse.BodyHandlers.ofString());
                 lastResponse = response;
-                if (acceptedStatus.test(response.statusCode())) {
+                if (acceptedResponse.test(response)) {
                     if (attempt > 1) {
                         LOG.info("{} succeeded on attempt {}", description, attempt);
                     }

@@ -16,6 +16,8 @@
 package io.zeromagic.doorman.traffic;
 
 import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
+import io.fabric8.kubernetes.api.model.apps.Deployment;
+import io.fabric8.kubernetes.api.model.apps.DeploymentBuilder;
 import io.fabric8.kubernetes.api.model.networking.v1.IngressBuilder;
 import io.zeromagic.doorman.cli.TraefikConfig;
 import io.zeromagic.doorman.kubernetes.DeploymentStateReader;
@@ -247,7 +249,66 @@ class IdleDetectorTest {
         assertRunning(SVC);
     }
 
+    @Test
+    void deploymentRollout_blocksScaleDownUntilConvergedThenRestartsIdleTimer() {
+        register(SVC);
+        detector.evaluateAll(Map.of(LABEL, 10.0)); // baseline
+        detector.evaluateAll(Map.of(LABEL, 10.0)); // idleSince = T0
+
+        clock.advance(TIMEOUT.minusSeconds(1));
+        // Generation incremented and not yet observed → rollout in progress
+        detector.onDeploymentChanged(deployment(2, 1, 1, 1, 1));
+
+        // Idle timeout passes during rollout — must not scale down
+        clock.advance(TIMEOUT);
+        detector.evaluateAll(Map.of(LABEL, 10.0));
+        assertRunning(SVC);
+
+        // Rollout converges — idle timer restarts from zero
+        detector.onDeploymentChanged(deployment(2, 2, 1, 1, 1));
+        clock.advance(Duration.ofMinutes(2));
+        detector.evaluateAll(Map.of(LABEL, 10.0)); // fresh baseline after rollout
+        detector.evaluateAll(Map.of(LABEL, 10.0)); // idle timer starts at current time
+        assertRunning(SVC);
+
+        // After a full idle period following rollout completion, scale-down resumes
+        clock.advance(TIMEOUT);
+        detector.evaluateAll(Map.of(LABEL, 10.0));
+        assertThat(registry.byServiceName(NS, SVC).orElseThrow().currentState())
+                .isInstanceOf(ServiceState.ScalingDown.class);
+    }
+
+    @Test
+    void convergedDeploymentEvent_doesNotResetIdleTimer() {
+        register(SVC);
+        detector.evaluateAll(Map.of(LABEL, 10.0)); // baseline
+        detector.evaluateAll(Map.of(LABEL, 10.0)); // idleSince = T0
+
+        // Steady-state deployment event
+        detector.onDeploymentChanged(deployment(1, 1, 1, 1, 1));
+
+        clock.advance(TIMEOUT);
+        detector.evaluateAll(Map.of(LABEL, 10.0));
+        assertThat(registry.byServiceName(NS, SVC).orElseThrow().currentState())
+                .as("steady deployment event must not mask idle timeout")
+                .isInstanceOf(ServiceState.ScalingDown.class);
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
+
+    private static Deployment deployment(long generation, long observedGeneration,
+                                        int replicas, int updatedReplicas, int readyReplicas) {
+        return new DeploymentBuilder()
+                .withNewMetadata().withNamespace(NS).withName(DEPLOY).withGeneration(generation).endMetadata()
+                .withNewSpec().withReplicas(1).endSpec()
+                .withNewStatus()
+                    .withObservedGeneration(observedGeneration)
+                    .withReplicas(replicas)
+                    .withUpdatedReplicas(updatedReplicas)
+                    .withReadyReplicas(readyReplicas)
+                .endStatus()
+                .build();
+    }
 
     private void register(String svc) {
         var pol = policy(svc, INGRESS, DEPLOY);

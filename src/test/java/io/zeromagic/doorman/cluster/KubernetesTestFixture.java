@@ -117,6 +117,12 @@ public class KubernetesTestFixture {
     /** Creates a {@link ScalingPolicy} custom resource. */
     public void createScalingPolicy(String namespace, String name, String serviceName,
                                     String deploymentName, String ingressName) {
+        createScalingPolicy(namespace, name, serviceName, deploymentName, ingressName, null);
+    }
+
+    /** Creates a {@link ScalingPolicy} custom resource with an optional per-policy idle timeout. */
+    public void createScalingPolicy(String namespace, String name, String serviceName,
+                                    String deploymentName, String ingressName, String idleTimeout) {
         var policy = new ScalingPolicy();
         policy.setMetadata(new ObjectMetaBuilder()
                 .withName(name).withNamespace(namespace).build());
@@ -124,6 +130,7 @@ public class KubernetesTestFixture {
         spec.setServiceName(serviceName);
         spec.setDeploymentName(deploymentName);
         spec.setIngressName(ingressName);
+        spec.setIdleTimeout(idleTimeout);
         policy.setSpec(spec);
         client.resources(ScalingPolicy.class).inNamespace(namespace).resource(policy).create();
     }

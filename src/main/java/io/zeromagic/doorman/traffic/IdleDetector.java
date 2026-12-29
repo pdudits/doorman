@@ -17,8 +17,10 @@ package io.zeromagic.doorman.traffic;
 
 import io.avaje.inject.PostConstruct;
 import io.avaje.inject.PreDestroy;
+import io.fabric8.kubernetes.api.model.apps.Deployment;
 import io.zeromagic.doorman.cli.DurationParser;
 import io.zeromagic.doorman.cli.TraefikConfig;
+import io.zeromagic.doorman.kubernetes.events.DeploymentEvents;
 import io.zeromagic.doorman.scaling.ScaledApplication;
 import io.zeromagic.doorman.scaling.ScaledApplicationRegistry;
 import io.zeromagic.doorman.scaling.ServiceState;
@@ -32,6 +34,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -51,7 +54,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * than the last observed value it is treated as traffic (baseline reset, idle timer cleared).
  */
 @Singleton
-public class IdleDetector {
+public class IdleDetector implements DeploymentEvents {
 
     private static final Logger LOG = LoggerFactory.getLogger(IdleDetector.class);
     static final String METRIC_NAME = "traefik_service_requests_total";
@@ -67,6 +70,7 @@ public class IdleDetector {
     private final Clock clock;
 
     private final ConcurrentHashMap<String, IdleState> states = new ConcurrentHashMap<>();
+    private final Set<String> rolloutsInProgress = ConcurrentHashMap.newKeySet();
     private volatile boolean running = true;
     private Thread pollThread;
 
@@ -133,13 +137,71 @@ public class IdleDetector {
     }
 
     /**
+     * Tracks Deployment rollouts. While a rollout is in progress the idle timer is held at zero
+     * so a rollout itself does not trigger scale-down; when the rollout converges, the idle timer
+     * starts fresh.
+     */
+    @Override
+    public void onDeploymentChanged(Deployment deployment) {
+        var meta = deployment.getMetadata();
+        if (meta == null) return;
+        var appOpt = registry.byDeploymentName(meta.getNamespace(), meta.getName());
+        if (appOpt.isEmpty()) return;
+        var app = appOpt.get();
+        if (!(app.currentState() instanceof ServiceState.Running)) return;
+
+        String key = stateKey(app.snapshot());
+        if (isRolloutInProgress(deployment)) {
+            if (rolloutsInProgress.add(key)) {
+                LOG.debug("Deployment rollout started for {}/{}; resetting idle timer",
+                        meta.getNamespace(), meta.getName());
+            }
+            states.remove(key);
+        } else if (rolloutsInProgress.remove(key)) {
+            LOG.debug("Deployment rollout completed for {}/{}; restarting idle timer",
+                    meta.getNamespace(), meta.getName());
+            states.remove(key);
+        }
+    }
+
+    private static boolean isRolloutInProgress(Deployment deployment) {
+        var spec = deployment.getSpec();
+        var status = deployment.getStatus();
+        if (spec == null || status == null) return false;
+
+        int desired = spec.getReplicas() != null ? spec.getReplicas() : 1;
+        if (desired == 0) return false;
+
+        int ready = status.getReadyReplicas() != null ? status.getReadyReplicas() : 0;
+        int updated = status.getUpdatedReplicas() != null ? status.getUpdatedReplicas() : ready;
+        int replicas = status.getReplicas() != null ? status.getReplicas() : ready;
+        long generation = deployment.getMetadata().getGeneration() != null
+                ? deployment.getMetadata().getGeneration() : 0;
+        long observed = status.getObservedGeneration() != null
+                ? status.getObservedGeneration() : generation;
+
+        boolean observedCurrent = observed >= generation;
+        boolean converged = observedCurrent
+                && replicas == desired
+                && updated == desired
+                && ready >= desired;
+        return !converged;
+    }
+
+    /**
      * Evaluates idle state for all registered applications against the given counter snapshot.
      * Package-private for direct use in tests (avoids real scraping and scheduling).
      */
     void evaluateAll(Map<String, Double> counts) {
         for (ScaledApplication app : registry.all()) {
+            var key = stateKey(app.snapshot());
             if (!(app.currentState() instanceof ServiceState.Running)) {
-                states.remove(stateKey(app.snapshot()));
+                states.remove(key);
+                rolloutsInProgress.remove(key);
+                continue;
+            }
+            if (rolloutsInProgress.contains(key)) {
+                states.remove(key);
                 continue;
             }
             try {

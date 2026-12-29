@@ -45,21 +45,29 @@ public class DoormanSystemHarness extends TestClusterExtension implements Before
 
     private static final String DEFAULT_IDLE_TIMEOUT = "30s";
     private static final String DEFAULT_POLL_INTERVAL = "2s";
+    private static final String DEFAULT_SCALE_UP_TIMEOUT = "30s";
 
     private final String idleTimeout;
     private final String pollInterval;
+    private final String scaleUpTimeout;
 
     private BeanScope scope;
     private int proxyPort;
 
     public DoormanSystemHarness(String namespace) {
-        this(namespace, DEFAULT_IDLE_TIMEOUT, DEFAULT_POLL_INTERVAL);
+        this(namespace, DEFAULT_IDLE_TIMEOUT, DEFAULT_POLL_INTERVAL, DEFAULT_SCALE_UP_TIMEOUT);
     }
 
     public DoormanSystemHarness(String namespace, String idleTimeout, String pollInterval) {
+        this(namespace, idleTimeout, pollInterval, DEFAULT_SCALE_UP_TIMEOUT);
+    }
+
+    public DoormanSystemHarness(String namespace, String idleTimeout, String pollInterval,
+                                String scaleUpTimeout) {
         super(namespace);
         this.idleTimeout = idleTimeout;
         this.pollInterval = pollInterval;
+        this.scaleUpTimeout = scaleUpTimeout;
     }
 
     @Override
@@ -105,7 +113,7 @@ public class DoormanSystemHarness extends TestClusterExtension implements Before
                 "--traefik-metrics-url",   traefikMetricsUrl(),
                 "--idle-timeout",          idleTimeout,
                 "--metrics-poll-interval", pollInterval,
-                "--scale-up-timeout",      "30s",
+                "--scale-up-timeout",      scaleUpTimeout,
                 "--disable-legacy-endpoints"
         );
 

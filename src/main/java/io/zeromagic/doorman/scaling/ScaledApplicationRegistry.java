@@ -259,6 +259,11 @@ public class ScaledApplicationRegistry
                 .map(byPolicyKey::get);
     }
 
+    public Optional<ScaledApplication> byDeploymentName(String namespace, String deploymentName) {
+        return Optional.ofNullable(deploymentIndex.get(deploymentKey(namespace, deploymentName)))
+                .map(byPolicyKey::get);
+    }
+
     public Collection<ScaledApplication> all() {
         return byPolicyKey.values();
     }
