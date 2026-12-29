@@ -16,6 +16,7 @@
 package io.zeromagic.doorman.scaling;
 
 import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
+import io.fabric8.kubernetes.api.model.apps.DeploymentBuilder;
 import io.zeromagic.doorman.cluster.TestClusterExtension;
 import io.zeromagic.doorman.kubernetes.DeploymentStateReader;
 import io.zeromagic.doorman.kubernetes.ServiceScaler;
@@ -26,6 +27,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -88,6 +91,77 @@ class ScaledApplicationRegistryIT {
                     .as("ScalingPolicy status phase must be ScalingDown after beginScalingDown")
                     .isEqualTo(ScalingPolicyPhase.ScalingDown);
 
+        } finally {
+            try { CLUSTER.client().resources(ScalingPolicy.class).inNamespace(ns).withName(POLICY).delete(); }
+            catch (Exception ignored) {}
+        }
+    }
+
+    @Test
+    void manualScaleUp_fromScaledDown_transitionsToRunningWithoutReTriggeringScaleUp() {
+        var ns = CLUSTER.namespace();
+        var facade = CLUSTER.facade();
+        List<String> scaleUpCalls = new ArrayList<>();
+        List<String> deregisterCalls = new ArrayList<>();
+
+        var registry = new ScaledApplicationRegistry(
+                facade,
+                new ServiceScaler() {
+                    @Override public void scaleUp(String n, String d, int r) {
+                        scaleUpCalls.add(n + "/" + d + ":" + r);
+                    }
+                    @Override public void scaleDown(String n, String d) {}
+                },
+                new EndpointRegistrar() {
+                    @Override public void register(String n, String s) {}
+                    @Override public void deregister(String n, String s) {
+                        deregisterCalls.add(n + "/" + s);
+                    }
+                },
+                (namespace, dep) -> Optional.of(new DeploymentStateReader.DeploymentState(0, 0)),
+                Duration.ofMinutes(5));
+
+        var policy = createScalingPolicy(ns);
+        try {
+            // Status is a subresource; patch it through the API server like production code does.
+            facade.patch(ns, POLICY, ScalingPolicyPhase.ScaledDown, 2, null);
+            policy = CLUSTER.client().resources(ScalingPolicy.class)
+                    .inNamespace(ns).withName(POLICY).get();
+            registry.onPolicyAdded(policy);
+            var app = registry.byServiceName(ns, SERVICE).orElseThrow();
+            assertThat(app.currentState())
+                    .as("initial state should be ScaledDown")
+                    .isInstanceOf(ServiceState.ScaledDown.class);
+
+            // Simulate manual scale-up: Deployment reports ready replicas with no prior awaitReady()
+            var scaledUpDeployment = new DeploymentBuilder()
+                    .withMetadata(new ObjectMetaBuilder().withNamespace(ns).withName(DEPLOY).build())
+                    .withNewSpec().withReplicas(2).endSpec()
+                    .withNewStatus().withReplicas(2).withReadyReplicas(1).endStatus()
+                    .build();
+            registry.onDeploymentChanged(scaledUpDeployment);
+
+            assertThat(app.currentState())
+                    .as("manual scale-up should transition directly to Running")
+                    .isInstanceOf(ServiceState.Running.class);
+            assertThat(deregisterCalls).containsExactly(ns + "/" + SERVICE);
+            assertThat(scaleUpCalls).isEmpty();
+
+            var updated = CLUSTER.client().resources(ScalingPolicy.class)
+                    .inNamespace(ns).withName(POLICY).get();
+            assertThat(updated).isNotNull();
+            assertThat(updated.getStatus()).isNotNull();
+            assertThat(updated.getStatus().getPhase())
+                    .as("ScalingPolicy status must be patched to Running in the cluster")
+                    .isEqualTo(ScalingPolicyPhase.Running);
+
+            var nextRequest = registry.awaitReady(ns, SERVICE);
+            assertThat(nextRequest)
+                    .as("next request should return immediately as service is already Running")
+                    .isCompleted();
+            assertThat(scaleUpCalls)
+                    .as("next request after manual scale-up must not trigger scaleUp")
+                    .isEmpty();
         } finally {
             try { CLUSTER.client().resources(ScalingPolicy.class).inNamespace(ns).withName(POLICY).delete(); }
             catch (Exception ignored) {}

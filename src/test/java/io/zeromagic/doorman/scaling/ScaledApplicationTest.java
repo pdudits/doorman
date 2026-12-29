@@ -213,6 +213,28 @@ class ScaledApplicationTest {
     }
 
     @Test
+    void confirmRunning_whenScaledDown_transitionsToRunningWithoutCompletingOldFuture() throws Exception {
+        var future = new CompletableFuture<Void>();
+        var a = app(new ServiceState.ScaledDown(future));
+
+        assertThat(a.confirmRunning()).isTrue();
+
+        assertThat(a.currentState()).isInstanceOf(ServiceState.Running.class);
+        assertThat(future).as("ScaledDown → Running must not complete the abandoned future").isNotDone();
+
+        var result = a.awaitReady();
+        assertThat(result.scaleUpNeeded()).isFalse();
+        assertThat(result.future()).isCompleted();
+    }
+
+    @Test
+    void confirmRunning_whenScalingDown_returnsFalse() {
+        var a = app(new ServiceState.ScalingDown());
+        assertThat(a.confirmRunning()).isFalse();
+        assertThat(a.currentState()).isInstanceOf(ServiceState.ScalingDown.class);
+    }
+
+    @Test
     void confirmRunning_unlocksAllWaitingFutures() throws Exception {
         var future = new CompletableFuture<Void>();
         var a = app(new ServiceState.ScalingUp(future));

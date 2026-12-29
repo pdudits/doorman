@@ -217,6 +217,30 @@ class ScaledApplicationRegistryTest {
     }
 
     @Test
+    void onDeploymentChanged_scaledDownToRunning_whenManualScaleUpReady() {
+        var reg = registryWith((ns, dep) -> Optional.of(new DeploymentStateReader.DeploymentState(0, 0)));
+        var p = policy("ns", "pol", "svc", "dep", ScalingPolicyPhase.ScaledDown, 3);
+        reg.onPolicyAdded(p);
+        var app = reg.byServiceName("ns", "svc").orElseThrow();
+        assertThat(app.currentState()).isInstanceOf(ServiceState.ScaledDown.class);
+        patches.clear();
+        deregisterCalls.clear();
+
+        // Deployment becomes ready without any prior awaitReady() call (manual scale-up / restart)
+        reg.onDeploymentChanged(deployment("ns", "dep", 3, 1));
+
+        assertThat(app.currentState()).isInstanceOf(ServiceState.Running.class);
+        assertThat(deregisterCalls).containsExactly(new RegisterCall("ns", "svc"));
+        assertThat(patches).hasSize(1);
+        assertThat(patches.get(0).phase()).isEqualTo(ScalingPolicyPhase.Running);
+
+        // Next request must see Running and not trigger another scale-up
+        var nextRequest = reg.awaitReady("ns", "svc");
+        assertThat(nextRequest).isCompleted();
+        assertThat(scaleUpCalls).isEmpty();
+    }
+
+    @Test
     void onDeploymentChanged_readyReplicasZero_butNotScalingDown_noTransition() {
         registry.onPolicyAdded(policy("ns", "pol", "svc", "dep")); // Running
         patches.clear();
@@ -403,5 +427,29 @@ class ScaledApplicationRegistryTest {
         assertThat(future).isCompletedWithValue(null);
         assertThat(deregisterCalls).hasSize(1);
         assertThat(deregisterCalls.get(0)).isEqualTo(new RegisterCall("ns", "svc"));
+    }
+
+    @Test
+    void onDeploymentReady_deregistersBeforeTransitionCompletesWaitingFuture() {
+        var events = new ArrayList<String>();
+        var reg = new ScaledApplicationRegistry(
+                (ns, name, phase, target, msg) -> patches.add(new PatchCall(ns, name, phase)),
+                new ServiceScaler() {
+                    @Override public void scaleUp(String ns, String dep, int reps) {}
+                    @Override public void scaleDown(String ns, String dep) {}
+                },
+                new EndpointRegistrar() {
+                    @Override public void register(String ns, String svc) {}
+                    @Override public void deregister(String ns, String svc) { events.add("deregister"); }
+                },
+                (ns, dep) -> Optional.of(new DeploymentStateReader.DeploymentState(0, 0)),
+                Duration.ofMinutes(5));
+        reg.onPolicyAdded(policy("ns", "pol", "svc", "dep", ScalingPolicyPhase.ScaledDown, 1));
+        var future = reg.awaitReady("ns", "svc");
+        future.whenComplete((value, error) -> events.add("future-completed"));
+
+        reg.onDeploymentChanged(deployment("ns", "dep", 1, 1));
+
+        assertThat(events).containsExactly("deregister", "future-completed");
     }
 }

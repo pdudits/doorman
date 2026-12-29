@@ -185,13 +185,14 @@ public class ScaledApplicationRegistry
                 registrar.register(snap.namespace(), snap.serviceName());
             }
         } else if (ready >= 1) {
-            // Only deregister Doorman and confirm running during scale-up.
-            // During ScalingDown an intermediate deployment event (pod still running) must
-            // not undo the Doorman endpoint that was registered in beginScalingDown.
-            var snap = app.snapshot();
-            if (app.currentState() instanceof ServiceState.ScalingUp) {
+            // Only deregister Doorman and confirm running during scale-up or manual scale-up
+            // from ScaledDown. During ScalingDown an intermediate deployment event (pod still
+            // running) must not undo the Doorman endpoint that was registered in beginScalingDown.
+            if (app.currentState() instanceof ServiceState.ScalingUp
+                    || app.currentState() instanceof ServiceState.ScaledDown) {
+                var snap = app.snapshot();
+                registrar.deregister(snap.namespace(), snap.serviceName());
                 if (app.confirmRunning()) {
-                    registrar.deregister(snap.namespace(), snap.serviceName());
                     patchStatus(app);
                 }
             }

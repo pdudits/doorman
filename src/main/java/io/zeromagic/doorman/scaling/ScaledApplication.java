@@ -34,6 +34,7 @@ import java.util.function.UnaryOperator;
  *   Running      → ScalingDown   beginScalingDown()  (idle detector, Task-005)
  *   ScalingDown  → ScaledDown    confirmScaledDown() (deployment/endpoints event)
  *   ScaledDown   → ScalingUp     awaitReady()        (HTTP proxy)
+ *   ScaledDown   → Running       confirmRunning()    (manual scale-up, deployment event)
  *   ScalingUp    → Running       confirmRunning()    (deployment event, ≥1 ready pod)
  * </pre>
  */
@@ -144,20 +145,26 @@ public class ScaledApplication {
     }
 
     /**
-     * {@code ScalingUp → Running}. Atomically captures the in-flight future from
-     * the {@code ScalingUp} state, transitions to {@code Running}, then completes
-     * the future — unblocking all waiting proxy threads.
+     * {@code ScalingUp → Running}, or {@code ScaledDown → Running} when the deployment
+     * becomes ready without a proxy-triggered scale-up (e.g. manual scale-up or Doorman restart).
+     * For {@code ScalingUp}, atomically captures the in-flight future, transitions to
+     * {@code Running}, then completes the future — unblocking all waiting proxy threads.
+     * For {@code ScaledDown}, transitions directly to {@code Running} without completing any future.
      * Returns true if the transition happened.
      */
     public boolean confirmRunning() {
-        var result = cas(ServiceState.ScalingUp.class::isInstance, (x) -> new ServiceState.Running());
+        var result = cas(
+                s -> s instanceof ServiceState.ScalingUp || s instanceof ServiceState.ScaledDown,
+                s -> new ServiceState.Running());
 
+        if (!result.preconditionMatched()) {
+            return false;
+        }
         if (result.previous() instanceof ServiceState.ScalingUp(var future)) {
             LOG.info("{}/{}: ScalingUp → Running", snapshot.namespace(), snapshot.policyName());
             future.complete(null);
-            return true;
         }
-        return false;
+        return true;
     }
 
     /**
