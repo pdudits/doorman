@@ -16,6 +16,7 @@
 package io.zeromagic.doorman.e2e;
 
 import io.zeromagic.doorman.cluster.DeployedDoormanExtension;
+import io.zeromagic.doorman.cluster.HttpRequestRetry;
 import io.zeromagic.doorman.kubernetes.crd.ScalingPolicyPhase;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -25,8 +26,6 @@ import org.slf4j.LoggerFactory;
 
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -67,9 +66,6 @@ class DeployedHappyPathE2EIT {
         DOORMAN.createScalingPolicy(ns, policyName, appName, appName, appName);
         DOORMAN.awaitPodReady(ns, "app=" + appName, 120);
 
-        // Wait for Traefik reconciliation before sending baseline traffic
-        Thread.sleep(3_000);
-
         // ── Phase 2: Baseline — initial traffic reaches echo ───────────────────
         LOG.info("=== Phase 2: Baseline — verifying initial GET returns 200 ===");
         // Use the test hostname so the Host header carries the port (host:PORT).
@@ -78,10 +74,13 @@ class DeployedHappyPathE2EIT {
         // header lets Doorman's 307 Location include the correct port, avoiding the
         // need for a fixed port 80 binding.
         String traefikBase = "http://" + host + ":" + DOORMAN.traefikHttpPort();
-        var baselineResp = http.send(
-                HttpRequest.newBuilder(URI.create(traefikBase + "/baseline"))
-                        .build(),
-                HttpResponse.BodyHandlers.ofString());
+        var baselineResp = HttpRequestRetry.sendUntil(
+                http,
+                URI.create(traefikBase + "/baseline"),
+                "baseline GET to echo",
+                Duration.ofSeconds(60),
+                Duration.ofSeconds(15),
+                status -> status == 200);
         assertThat(baselineResp.statusCode())
                 .as("baseline GET to echo should return 200")
                 .isEqualTo(200);
@@ -92,16 +91,16 @@ class DeployedHappyPathE2EIT {
         DOORMAN.awaitDeploymentReplicas(ns, appName, 0, 15);
         LOG.info("Echo deployment scaled to 0, Doorman registered as endpoint");
 
-        // Wait for Traefik to propagate endpoint change
-        Thread.sleep(3_000);
-
         // ── Phase 4: Hold + scale-up — send request through Doorman ───────────
+        // Traefik may not have observed the endpoint change yet, so retry transient failures.
         LOG.info("=== Phase 4: Sending held request — will block until echo is back ===");
-        var heldResp = http.send(
-                HttpRequest.newBuilder(URI.create(traefikBase + "/held-path"))
-                        .timeout(Duration.ofSeconds(120))
-                        .build(),
-                HttpResponse.BodyHandlers.ofString());
+        var heldResp = HttpRequestRetry.sendUntil(
+                http,
+                URI.create(traefikBase + "/held-path"),
+                "held request through Doorman",
+                Duration.ofSeconds(240),
+                Duration.ofSeconds(120),
+                status -> status == 200);
         LOG.info("Phase 4 response: status={} finalUri={} Server={} body={}",
                 heldResp.statusCode(),
                 heldResp.uri(),

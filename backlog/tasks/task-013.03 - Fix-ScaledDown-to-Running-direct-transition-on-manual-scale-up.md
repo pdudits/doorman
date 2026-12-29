@@ -3,8 +3,10 @@ id: TASK-013.03
 title: 'Fix: ScaledDown to Running direct transition on manual scale-up'
 status: To Do
 assignee: []
-created_date: '2026-03-13 23:38'
-updated_date: '2026-03-16 15:21'
+created_date: '2026-03-13T23:38:00Z'
+updated_date: '2026-12-29T11:39:17Z'
+field_updated_at:
+  content: '2026-12-29T11:39:17.483Z'
 labels:
   - bug
   - scaling
@@ -63,6 +65,7 @@ return false;
 - [ ] #4 Existing ScalingUp → Running behavior unchanged
 - [ ] #5 Deregister is still called before state transition in onDeploymentChanged
 - [ ] #6 New unit tests added for the ScaledDown → Running path
+- [ ] #7 Integration test covers manual deployment scale-up while ScaledDown transitioning to Running and the next request does not re-trigger scale-up
 <!-- AC:END -->
 
 ## Definition of Done
@@ -73,3 +76,9 @@ return false;
 - [ ] #4 An integration test is written
 - [ ] #5 or a task describing the test scenario is in the backlog
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Confirmed during TASK-020 review that this bug is still present: ScaledApplicationRegistry.onDeploymentChanged only calls confirmRunning() when current state is ScalingUp, so a deployment becoming ready while ScaledDown (manual scale-up or Doorman restart) leaves the state ScaledDown. Keep this task open and add integration coverage in addition to unit tests.
+<!-- SECTION:NOTES:END -->

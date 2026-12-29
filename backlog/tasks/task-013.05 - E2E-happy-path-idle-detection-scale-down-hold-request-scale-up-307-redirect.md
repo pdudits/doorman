@@ -5,8 +5,10 @@ title: >-
   redirect
 status: Done
 assignee: []
-created_date: '2026-03-13 23:40'
-updated_date: '2026-05-21 08:01'
+created_date: '2026-03-13T23:40:00Z'
+updated_date: '2026-12-29T11:41:04Z'
+field_updated_at:
+  content: '2026-12-29T11:41:04.080Z'
 labels:
   - e2e
   - system-test
@@ -47,6 +49,15 @@ Full end-to-end happy path test in `src/test/java/io/zeromagic/doorman/e2e/Happy
 - [ ] #6 ScalingPolicy status = Running after redirect
 <!-- AC:END -->
 
+## Definition of Done
+<!-- DOD:BEGIN -->
+- [ ] #1 All aceptance criteria covered
+- [ ] #2 or rejected with explanation
+- [ ] #3 Code is compiling and unit test verifies its relevant functionality
+- [ ] #4 An integration test is written
+- [ ] #5 or a task describing the test scenario is in the backlog
+<!-- DOD:END -->
+
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
@@ -66,6 +77,8 @@ their response, regardless of how many redirects occurred during Traefik endpoin
 
 <!-- SECTION:NOTES:BEGIN -->
 Implemented HappyPathE2EIT in e2e package with 5-phase test. followRedirects(NORMAL) self-heals through transient 307s during Traefik endpoint sync. Added awaitDeploymentReplicas to DoormanSystemHarness. Compiles cleanly — not yet run against live k3s cluster.
+
+Stabilized HappyPathE2EIT and DeployedHappyPathE2EIT by replacing fixed reconciliation sleeps with HttpRequestRetry, retrying HTTP requests until Traefik observes Ingress/EndpointSlice propagation (baseline and held-request phases). Verified -Pk3s HappyPathE2EIT and -Pblackbox -Pk3s DeployedHappyPathE2EIT pass.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -73,12 +86,3 @@ Implemented HappyPathE2EIT in e2e package with 5-phase test. followRedirects(NOR
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
 HappyPathE2EIT test implemented and passing. Single @Test method with 5 phases: deploy service, verify initial traffic, await scale-down, hold request and trigger scale-up, verify 307 redirect, await Running state. Uses HttpClient.followRedirects(NORMAL) to validate end-user experience. Test completed successfully with 0 failures (70.55s runtime).
 <!-- SECTION:FINAL_SUMMARY:END -->
-
-## Definition of Done
-<!-- DOD:BEGIN -->
-- [ ] #1 All aceptance criteria covered
-- [ ] #2 or rejected with explanation
-- [ ] #3 Code is compiling and unit test verifies its relevant functionality
-- [ ] #4 An integration test is written
-- [ ] #5 or a task describing the test scenario is in the backlog
-<!-- DOD:END -->

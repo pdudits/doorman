@@ -16,6 +16,7 @@
 package io.zeromagic.doorman.e2e;
 
 import io.zeromagic.doorman.cluster.DoormanSystemHarness;
+import io.zeromagic.doorman.cluster.HttpRequestRetry;
 import io.zeromagic.doorman.kubernetes.crd.ScalingPolicyPhase;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -24,8 +25,6 @@ import org.slf4j.LoggerFactory;
 
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -72,16 +71,16 @@ class HappyPathE2EIT {
         HARNESS.createScalingPolicy(ns, policyName, appName, appName, appName);
         HARNESS.awaitPodReady(ns, "app=" + appName, 120);
 
-        // as much as I hate sleeps, it does take time for traefik to catch up.
-        HARNESS.reconciliationSleep();
-
         // ── Phase 2: Baseline — initial traffic reaches echo ───────────────────
         LOG.info("=== Phase 2: Baseline — verifying initial GET returns 200 ===");
         String traefikBase = "http://" + host + ":" + HARNESS.traefikHttpPort();
-        var baselineResp = http.send(
-                HttpRequest.newBuilder(URI.create(traefikBase + "/baseline"))
-                        .build(),
-                HttpResponse.BodyHandlers.ofString());
+        var baselineResp = HttpRequestRetry.sendUntil(
+                http,
+                URI.create(traefikBase + "/baseline"),
+                "baseline GET to echo",
+                Duration.ofSeconds(60),
+                Duration.ofSeconds(15),
+                status -> status == 200);
         assertThat(baselineResp.statusCode())
                 .as("baseline GET to echo should return 200")
                 .isEqualTo(200);
@@ -91,20 +90,21 @@ class HappyPathE2EIT {
         HARNESS.awaitScalingPolicyPhase(ns, policyName, ScalingPolicyPhase.ScaledDown, 60);
         HARNESS.awaitDeploymentReplicas(ns, appName, 0, 15);
         LOG.info("Echo deployment scaled to 0, Doorman registered as endpoint");
-        // Unfortunately traefik is limiting the rate of change, and we must wait a second before we safely route to
-        // doorman only
-        HARNESS.reconciliationSleep();
+
         // ── Phase 4: Hold + scale-up — send request through Doorman ───────────
         // The request blocks in Doorman's proxy until the echo pod is ready.
         // Doorman automatically triggers scale-up when awaitReady() is called.
         // HttpClient follows 307 redirect(s) automatically.
+        // Traefik may not have observed the endpoint change yet, so retry transient failures.
         // scaleUpTimeout in the harness is 30s; echo image may need pulling → allow generous wall time.
         LOG.info("=== Phase 4: Sending held request — will block until echo is back ===");
-        var heldResp = http.send(
-                HttpRequest.newBuilder(URI.create(traefikBase + "/held-path"))
-                        .timeout(java.time.Duration.ofSeconds(120))
-                        .build(),
-                HttpResponse.BodyHandlers.ofString());
+        var heldResp = HttpRequestRetry.sendUntil(
+                http,
+                URI.create(traefikBase + "/held-path"),
+                "held request through Doorman",
+                Duration.ofSeconds(240),
+                Duration.ofSeconds(120),
+                status -> status == 200);
         LOG.info("Phase 4 response: status={} finalUri={} Server={} body={}",
                 heldResp.statusCode(),
                 heldResp.uri(),
