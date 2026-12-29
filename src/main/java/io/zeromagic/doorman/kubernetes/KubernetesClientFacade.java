@@ -187,6 +187,11 @@ class KubernetesClientFacade implements KubernetesFacade {
                 .inNamespace(namespace)
                 .withLabel("kubernetes.io/service-name", serviceName)
                 .list().getItems();
+        var service = client.services().inNamespace(namespace).withName(serviceName).get();
+        if (service == null) {
+            LOG.warn("Cannot add EndpointSlice for missing service {}/{}", namespace, serviceName);
+            return;
+        }
 
         var ports = existingSlices.stream()
                 .filter(s -> !sliceName.equals(s.getMetadata().getName()))
@@ -200,14 +205,26 @@ class KubernetesClientFacade implements KubernetesFacade {
                 .collect(java.util.stream.Collectors.toList());
 
         if (ports.isEmpty()) {
-            ports = List.of(new io.fabric8.kubernetes.api.model.discovery.v1.EndpointPortBuilder()
-                    .withName("http")
-                    .withPort(doormanConfig.proxyPort())
-                    .withProtocol("TCP")
-                    .build());
+            var servicePorts = service.getSpec() != null ? service.getSpec().getPorts() : null;
+            if (servicePorts != null && !servicePorts.isEmpty()) {
+                // When all backend pods are gone, Kubernetes may have cleared endpoint slice ports.
+                // Preserve the Service port names so Traefik matches Doorman's slice to the Service.
+                ports = servicePorts.stream()
+                        .map(p -> new io.fabric8.kubernetes.api.model.discovery.v1.EndpointPortBuilder()
+                                .withName(p.getName())
+                                .withPort(doormanConfig.proxyPort())
+                                .withProtocol(p.getProtocol() != null ? p.getProtocol() : "TCP")
+                                .build())
+                        .distinct()
+                        .collect(java.util.stream.Collectors.toList());
+            } else {
+                ports = List.of(new io.fabric8.kubernetes.api.model.discovery.v1.EndpointPortBuilder()
+                        .withName("http")
+                        .withPort(doormanConfig.proxyPort())
+                        .withProtocol("TCP")
+                        .build());
+            }
         }
-
-        var service = client.services().inNamespace(namespace).withName(serviceName).get();
 
         var slice = new EndpointSliceBuilder()
                 .withNewMetadata()

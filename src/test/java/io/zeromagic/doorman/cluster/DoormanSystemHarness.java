@@ -65,7 +65,33 @@ public class DoormanSystemHarness extends TestClusterExtension implements Before
     @Override
     public void beforeAll(ExtensionContext context) throws Exception {
         super.beforeAll(context);
-        proxyPort = findFreePort();
+        startDoorman();
+    }
+
+    @Override
+    public void afterAll(ExtensionContext context) {
+        try {
+            stopDoorman();
+        } finally {
+            super.afterAll(context);
+        }
+    }
+
+    /**
+     * Stops and restarts the in-process Doorman components while keeping the same test cluster
+     * and namespace. A fresh free proxy port is used on each start so endpoint re-registration
+     * is observable.
+     */
+    public void restartDoorman() throws Exception {
+        stopDoorman();
+        startDoorman();
+    }
+
+    private void startDoorman() throws Exception {
+        int previousPort = proxyPort;
+        do {
+            proxyPort = findFreePort();
+        } while (proxyPort == previousPort);
         LOG.info("Doorman proxy will bind to port {}", proxyPort);
 
         String hostAddress = hostAddressReachableFromPods();
@@ -92,15 +118,11 @@ public class DoormanSystemHarness extends TestClusterExtension implements Before
                 cluster().name(), proxyPort, hostAddress);
     }
 
-    @Override
-    public void afterAll(ExtensionContext context) {
-        try {
-            if (scope != null) {
-                scope.close();
-                LOG.info("DoormanSystemHarness stopped");
-            }
-        } finally {
-            super.afterAll(context);
+    private void stopDoorman() {
+        if (scope != null) {
+            scope.close();
+            scope = null;
+            LOG.info("DoormanSystemHarness stopped");
         }
     }
 
