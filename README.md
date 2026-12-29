@@ -56,6 +56,10 @@ spec:
 |---|---|
 | `shade` | Build a self-contained fat JAR (`doorman-shaded.jar`) in addition to the layered image |
 | `multiplatform` | Build and push multi-architecture images for `linux/amd64` and `linux/arm64` |
+| `k3s` | Run integration tests against the Testcontainers k3s backend |
+| `kubeconfig` | Run integration tests against the current kubeconfig cluster |
+| `kind` | Run integration tests against a kind cluster using the default container engine |
+| `podman-kind` | Run integration tests against a kind cluster using Podman |
 
 Example: `mvn deploy -P multiplatform`
 
@@ -66,6 +70,57 @@ Example: `mvn deploy -P multiplatform`
 | `docker.base.image` | `azul/zulu-openjdk-alpine:25-latest` | Base image for the Docker build |
 | `docker.image.name` | `docker.io/pdudits/doorman` | Image repository and name |
 | `docker.platforms` | (empty, native) | Comma-separated platform list for buildx |
+
+## Testing
+
+Integration tests (`*IT`) and E2E tests run against a real Kubernetes cluster with Traefik.
+Select the cluster backend with a system property or environment variable:
+
+```
+mvn verify -Pkubeconfig
+mvn verify -Ppodman-kind
+mvn verify -Ddoorman.test.cluster=kind
+DOORMAN_TEST_CLUSTER=podman-kind mvn verify
+```
+
+The convenience profiles `k3s`, `kubeconfig`, `kind` and `podman-kind` set the backend.
+The default backend is `k3s`.
+
+To run the full build and test suite with Podman only (Docker Desktop stopped), point the Maven
+image build at Podman's Docker-compatible API socket:
+
+```
+export DOCKER_HOST="unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')"
+mvn verify -Ppodman-kind
+``` Backend implementations are discovered via `ServiceLoader`
+(`TestClusterFactory`).
+
+| Backend | Description | Prerequisites |
+|---|---|---|
+| `k3s` | Starts an isolated k3s container via Testcontainers, with bundled Traefik and Prometheus metrics enabled. Requires a Docker-compatible container runtime; `doorman.test.k3s.image` overrides the image (default `rancher/k3s:v1.36.0-k3s1`). | Docker-compatible runtime |
+| `kubeconfig` | Uses the cluster from the current kubeconfig context. Creates and removes its own test namespace and CRD. Traefik is discovered in `kube-system` by label `app.kubernetes.io/name=traefik`, and HTTP/metrics are port-forwarded to the test JVM. | A reachable cluster with Traefik and Prometheus metrics enabled |
+| `kind` | Creates a uniquely named kind cluster using the default kind runtime, installs Traefik via Helm, and deletes the cluster afterwards. | `kind`, `helm`, working container runtime |
+| `podman-kind` | Same as `kind`, but runs kind with `KIND_EXPERIMENTAL_PROVIDER=podman`. Requires rootful Podman. | `kind`, `helm`, Podman |
+
+For in-process E2E tests (`DoormanSystemHarness`) the backend needs an IP address reachable from
+cluster pods that forwards to the test JVM's proxy port. `k3s`, `kind` and `podman-kind` determine
+this automatically (kind resolves `host.containers.internal` / `host.docker.internal` inside the
+node); the `kubeconfig` backend requires an explicit override:
+
+```
+DOORMAN_TEST_HOST_ADDRESS=192.168.65.254 mvn verify -Ddoorman.test.cluster=kubeconfig
+```
+
+or `-Ddoorman.test.hostAddress=192.168.65.254`. The override also works for any backend. Docker
+Desktop's built-in Kubernetes (`docker-desktop` context) can also be used with the `kubeconfig`
+backend after installing Traefik there (with metrics) and passing the host address override. For
+kubeconfig-based backends, Traefik discovery can be overridden with
+`doorman.test.traefikNamespace` / `DOORMAN_TEST_TRAEFIK_NAMESPACE` and
+`doorman.test.traefikLabelSelector` / `DOORMAN_TEST_TRAEFIK_LABEL_SELECTOR`.
+
+The `blackbox` profile (`mvn verify -P blackbox`) deploys Doorman as a pod and requires a backend
+that supports image import (`k3s`, `kind`, `podman-kind`). The `kubeconfig` backend does not
+support image import.
 
 ## Configuration reference
 
