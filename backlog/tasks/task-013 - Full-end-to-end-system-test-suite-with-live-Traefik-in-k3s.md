@@ -3,8 +3,10 @@ id: TASK-013
 title: Full end-to-end system test suite with live Traefik in k3s
 status: To Do
 assignee: []
-created_date: '2026-03-13 23:37'
-updated_date: '2026-03-16 15:21'
+created_date: '2026-03-13T23:37:00Z'
+updated_date: '2026-12-29T12:39:07Z'
+field_updated_at:
+  content: '2026-12-29T12:39:07.492Z'
 labels:
   - system-test
   - e2e
@@ -48,3 +50,9 @@ Run all Doorman components in-process against a real k3s Testcontainers cluster 
 - [ ] #4 An integration test is written
 - [ ] #5 or a task describing the test scenario is in the backlog
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+All eight subtasks are complete. Full regression on podman-kind passed: DOCKER_HOST=unix://<podman socket> mvn verify -Ppodman-kind — 152 unit tests and 21 IT tests across 12 IT classes green (including TraefikSmokeIT, DoormanHarnessIT, HappyPathE2EIT, RestartWhileDownE2EIT, EdgeCasesE2EIT, ScaleUpTimeoutE2EIT). Remaining parent criterion #1 mentions CI; no CI workflow exists yet, so parent left open pending CI setup.
+<!-- SECTION:NOTES:END -->
