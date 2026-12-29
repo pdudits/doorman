@@ -15,60 +15,16 @@
  */
 package io.zeromagic.doorman;
 
-import io.fabric8.kubernetes.client.KubernetesClient;
-import io.fabric8.kubernetes.client.KubernetesClientBuilder;
-import org.junit.jupiter.api.extension.AfterAllCallback;
-import org.junit.jupiter.api.extension.BeforeAllCallback;
-import org.junit.jupiter.api.extension.ExtensionContext;
+import io.zeromagic.doorman.cluster.TestClusterExtension;
 
 /**
- * JUnit 5 extension for manual integration tests against a real, pre-existing Kubernetes cluster.
- *
- * <p>Manages CRD and namespace lifecycle via {@link DoormanClusterSetup}.
- * Both are created if absent, and removed again after the test class if this extension created them.
- *
- * <p>Usage:
- * <pre>{@code
- * @RegisterExtension
- * static final ManualInClusterExtension CLUSTER = new ManualInClusterExtension("my-namespace");
- * }</pre>
- *
- * @see io.zeromagic.doorman.k3s.K3sClusterExtension for a fully isolated, container-based alternative
+ * JUnit 5 extension for manual integration tests against a real, pre-existing cluster
+ * configured in the ambient kubeconfig. Always selects the {@code kubeconfig} backend,
+ * regardless of {@code doorman.test.cluster}.
  */
-public class ManualInClusterExtension implements BeforeAllCallback, AfterAllCallback {
-
-    private final String namespace;
-
-    private KubernetesClient client;
-    private DoormanClusterSetup setup;
+public class ManualInClusterExtension extends TestClusterExtension {
 
     public ManualInClusterExtension(String namespace) {
-        this.namespace = namespace;
-    }
-
-    @Override
-    public void beforeAll(ExtensionContext context) {
-        client = new KubernetesClientBuilder().build();
-        setup = new DoormanClusterSetup(client, namespace);
-        setup.setup();
-    }
-
-    @Override
-    public void afterAll(ExtensionContext context) {
-        try {
-            setup.teardown();
-        } finally {
-            client.close();
-        }
-    }
-
-    /** The shared Kubernetes client. Available between {@code beforeAll} and {@code afterAll}. */
-    public KubernetesClient client() {
-        return client;
-    }
-
-    /** The namespace managed by this extension. */
-    public String namespace() {
-        return namespace;
+        super(namespace, "kubeconfig");
     }
 }

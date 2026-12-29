@@ -13,18 +13,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.zeromagic.doorman.k3s;
+package io.zeromagic.doorman.cluster;
 
 import io.fabric8.kubernetes.api.model.EnvVarBuilder;
 import io.fabric8.kubernetes.api.model.EnvVarSourceBuilder;
 import io.fabric8.kubernetes.api.model.ObjectFieldSelectorBuilder;
-import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.apps.DeploymentBuilder;
 import io.fabric8.kubernetes.client.dsl.LogWatch;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.testcontainers.utility.MountableFile;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -33,34 +31,15 @@ import java.nio.file.Path;
 import java.util.Map;
 
 /**
- * JUnit 5 extension that extends {@link TraefikK3sExtension} with a real Doorman pod running
- * inside k3s. Intended for blackbox end-to-end tests — no in-process Doorman components.
+ * Generic extension that deploys a real Doorman pod into the configured test cluster for
+ * blackbox end-to-end tests — no in-process Doorman components.
  *
- * <p>Before tests start, this extension:
- * <ol>
- *   <li>Imports the locally built Doorman Docker image into k3s's containerd runtime via
- *       {@code k3s ctr images import}. The image tar path is read from the system property
- *       {@code doorman.image.tar} (set by the {@code blackbox} Maven profile via docker:save).</li>
- *   <li>Applies the deployment manifests ({@code namespace.yaml}, {@code serviceaccount.yaml},
- *       {@code rbac.yaml}) from the classpath.</li>
- *   <li>Creates the Doorman Deployment with test-appropriate configuration:
- *       short idle timeout, Traefik discovery by label, {@code imagePullPolicy: Never}.</li>
- *   <li>Waits for the Doorman pod to be Ready in {@code doorman-system}.</li>
- *   <li>Streams Doorman pod logs to SLF4J for diagnostics.</li>
- * </ol>
- *
- * <p>Usage (always annotate the test class with {@code @Tag("blackbox")}):
- * <pre>{@code
- * @Tag("blackbox")
- * class MyBlackboxIT {
- *     @RegisterExtension
- *     static final DeployedDoormanK3sExtension K3S = new DeployedDoormanK3sExtension("my-ns", "10s");
- * }
- * }</pre>
+ * <p>Requires the {@code blackbox} Maven profile which saves the Doorman image tar and sets the
+ * {@code doorman.image.tar} system property. The backend must support image import.
  */
-public class DeployedDoormanK3sExtension extends TraefikK3sExtension {
+public class DeployedDoormanExtension extends TestClusterExtension {
 
-    private static final Logger LOG = LoggerFactory.getLogger(DeployedDoormanK3sExtension.class);
+    private static final Logger LOG = LoggerFactory.getLogger(DeployedDoormanExtension.class);
     private static final Logger DOORMAN_LOG = LoggerFactory.getLogger("doorman-pod");
 
     static final String DOORMAN_IMAGE = "docker.io/pdudits/doorman:latest";
@@ -68,7 +47,7 @@ public class DeployedDoormanK3sExtension extends TraefikK3sExtension {
 
     private final String idleTimeout;
 
-    public DeployedDoormanK3sExtension(String testNamespace, String idleTimeout) {
+    public DeployedDoormanExtension(String testNamespace, String idleTimeout) {
         super(testNamespace);
         this.idleTimeout = idleTimeout;
     }
@@ -83,8 +62,6 @@ public class DeployedDoormanK3sExtension extends TraefikK3sExtension {
         watchDoormanLogs();
     }
 
-    // -------------------------------------------------------------------------
-
     private void importDoormanImage() throws Exception {
         String tarPath = System.getProperty("doorman.image.tar");
         if (tarPath == null || tarPath.isBlank()) {
@@ -92,15 +69,8 @@ public class DeployedDoormanK3sExtension extends TraefikK3sExtension {
                     "System property 'doorman.image.tar' is not set. " +
                     "Run with the 'blackbox' Maven profile: mvn verify -P blackbox");
         }
-        LOG.info("Copying doorman image tar {} into k3s container", tarPath);
-        copyFileToContainer(MountableFile.forHostPath(Path.of(tarPath)), "/tmp/doorman.tar");
-        var result = execInContainer("ctr", "--address=/run/k3s/containerd/containerd.sock",
-                "images", "import", "/tmp/doorman.tar");
-        if (result.getExitCode() != 0) {
-            throw new IllegalStateException(
-                    "Failed to import doorman image: " + result.getStderr());
-        }
-        LOG.info("Doorman image imported: {}", result.getStdout().trim());
+        LOG.info("Importing Doorman image tar {} via {} backend", tarPath, cluster().name());
+        importImage(Path.of(tarPath), DOORMAN_IMAGE);
     }
 
     private void applyDeployManifests() {
@@ -182,12 +152,5 @@ public class DeployedDoormanK3sExtension extends TraefikK3sExtension {
         } catch (IOException e) {
             LOG.debug("Doorman log stream for {} ended", podName, e);
         }
-    }
-
-    /**
-     * Copies a file from the host into the k3s container.
-     */
-    protected void copyFileToContainer(MountableFile file, String containerPath) throws Exception {
-        getK3sContainer().copyFileToContainer(file, containerPath);
     }
 }

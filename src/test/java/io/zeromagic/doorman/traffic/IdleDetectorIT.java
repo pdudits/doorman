@@ -18,7 +18,7 @@ package io.zeromagic.doorman.traffic;
 import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
 import io.fabric8.kubernetes.api.model.networking.v1.IngressBuilder;
 import io.zeromagic.doorman.cli.TraefikConfig;
-import io.zeromagic.doorman.k3s.K3sClusterExtension;
+import io.zeromagic.doorman.cluster.TestClusterExtension;
 import io.zeromagic.doorman.kubernetes.DeploymentStateReader;
 import io.zeromagic.doorman.scaling.EndpointRegistrar;
 import io.zeromagic.doorman.kubernetes.ServiceScaler;
@@ -57,13 +57,13 @@ class IdleDetectorIT {
     private static final Duration TIMEOUT = Duration.ofMinutes(5);
 
     @RegisterExtension
-    static final K3sClusterExtension K3S = new K3sClusterExtension(NS);
+    static final TestClusterExtension CLUSTER = new TestClusterExtension(NS);
 
     @Test
     void idleService_patchesScalingPolicyToScalingDown() {
-        var ns     = K3S.namespace();
-        var facade = K3S.facade();
-        var client = K3S.client();
+        var ns     = CLUSTER.namespace();
+        var facade = CLUSTER.facade();
+        var client = CLUSTER.client();
         var clock  = new IdleDetectorTest.MutableClock(Instant.EPOCH);
 
         // Create ingress in k3s
@@ -140,7 +140,7 @@ class IdleDetectorIT {
         policy.setMetadata(new ObjectMetaBuilder().withNamespace(ns).withName(POLICY).build());
         policy.setSpec(spec);
 
-        return K3S.client().resources(ScalingPolicy.class).inNamespace(ns).resource(policy).create();
+        return CLUSTER.client().resources(ScalingPolicy.class).inNamespace(ns).resource(policy).create();
     }
 
     private io.fabric8.kubernetes.api.model.networking.v1.Ingress ingress(String ns) {

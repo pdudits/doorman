@@ -16,7 +16,7 @@
 package io.zeromagic.doorman.traffic;
 
 import io.fabric8.kubernetes.api.model.networking.v1.IngressBuilder;
-import io.zeromagic.doorman.k3s.K3sClusterExtension;
+import io.zeromagic.doorman.cluster.TestClusterExtension;
 import io.zeromagic.doorman.kubernetes.crd.ScalingPolicy;
 import io.zeromagic.doorman.kubernetes.crd.ScalingPolicySpec;
 import org.junit.jupiter.api.Test;
@@ -33,17 +33,17 @@ class TraefikServiceNameResolverIT {
     private static final String INGRESS_NAME_V2 = "inttest-ingress-v2";
 
     @RegisterExtension
-    static final K3sClusterExtension K3S = new K3sClusterExtension("doorman-inttest");
+    static final TestClusterExtension CLUSTER = new TestClusterExtension("doorman-inttest");
 
     @Test
     void resolverIntegration() {
-        var client = K3S.client();
-        var ns = K3S.namespace();
+        var client = CLUSTER.client();
+        var ns = CLUSTER.namespace();
 
         createIngress(ns, INGRESS_NAME, SERVICE, PORT);
         var policy = createScalingPolicy(ns, INGRESS_NAME);
         try {
-            var resolver = new TraefikServiceNameResolver(K3S.facade());
+            var resolver = new TraefikServiceNameResolver(CLUSTER.facade());
 
             // AC1 + AC2: resolve Traefik label from Ingress
             resolver.onPolicyAdded(policy);
@@ -101,7 +101,7 @@ class TraefikServiceNameResolverIT {
                     .endRule()
                 .endSpec()
                 .build();
-        K3S.client().network().v1().ingresses().inNamespace(ns).resource(ingress).createOrReplace();
+        CLUSTER.client().network().v1().ingresses().inNamespace(ns).resource(ingress).createOrReplace();
     }
 
     private ScalingPolicy createScalingPolicy(String ns, String ingressName) {
@@ -115,11 +115,11 @@ class TraefikServiceNameResolverIT {
         policy.getMetadata().setName("inttest-policy");
         policy.setSpec(spec);
 
-        return K3S.client().resources(ScalingPolicy.class).inNamespace(ns).resource(policy).createOrReplace();
+        return CLUSTER.client().resources(ScalingPolicy.class).inNamespace(ns).resource(policy).createOrReplace();
     }
 
     private ScalingPolicy updateScalingPolicy(String ns, ScalingPolicy existing, String newIngressName) {
         existing.getSpec().setIngressName(newIngressName);
-        return K3S.client().resources(ScalingPolicy.class).inNamespace(ns).resource(existing).update();
+        return CLUSTER.client().resources(ScalingPolicy.class).inNamespace(ns).resource(existing).update();
     }
 }

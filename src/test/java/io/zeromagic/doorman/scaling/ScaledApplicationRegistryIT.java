@@ -16,7 +16,7 @@
 package io.zeromagic.doorman.scaling;
 
 import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
-import io.zeromagic.doorman.k3s.K3sClusterExtension;
+import io.zeromagic.doorman.cluster.TestClusterExtension;
 import io.zeromagic.doorman.kubernetes.DeploymentStateReader;
 import io.zeromagic.doorman.kubernetes.ServiceScaler;
 import io.zeromagic.doorman.kubernetes.crd.ScalingPolicy;
@@ -43,12 +43,12 @@ class ScaledApplicationRegistryIT {
     private static final String POLICY    = "registry-it-policy";
 
     @RegisterExtension
-    static final K3sClusterExtension K3S = new K3sClusterExtension("doorman-registry-it");
+    static final TestClusterExtension CLUSTER = new TestClusterExtension("doorman-registry-it");
 
     @Test
     void beginScalingDown_patchesScalingPolicyStatusInCluster() {
-        var ns     = K3S.namespace();
-        var facade = K3S.facade();
+        var ns     = CLUSTER.namespace();
+        var facade = CLUSTER.facade();
 
         // Stub: pretend deployment is already running (1/1 ready).
         // We only care about status patching here, not actual scale operations.
@@ -80,7 +80,7 @@ class ScaledApplicationRegistryIT {
             registry.beginScalingDown(ns, SERVICE);
 
             // Read the ScalingPolicy back from k3s and verify the patched phase
-            var updated = K3S.client().resources(ScalingPolicy.class)
+            var updated = CLUSTER.client().resources(ScalingPolicy.class)
                     .inNamespace(ns).withName(POLICY).get();
             assertThat(updated).isNotNull();
             assertThat(updated.getStatus()).isNotNull();
@@ -89,7 +89,7 @@ class ScaledApplicationRegistryIT {
                     .isEqualTo(ScalingPolicyPhase.ScalingDown);
 
         } finally {
-            try { K3S.client().resources(ScalingPolicy.class).inNamespace(ns).withName(POLICY).delete(); }
+            try { CLUSTER.client().resources(ScalingPolicy.class).inNamespace(ns).withName(POLICY).delete(); }
             catch (Exception ignored) {}
         }
     }
@@ -106,6 +106,6 @@ class ScaledApplicationRegistryIT {
         policy.setMetadata(new ObjectMetaBuilder().withNamespace(ns).withName(POLICY).build());
         policy.setSpec(spec);
 
-        return K3S.client().resources(ScalingPolicy.class).inNamespace(ns).resource(policy).create();
+        return CLUSTER.client().resources(ScalingPolicy.class).inNamespace(ns).resource(policy).create();
     }
 }

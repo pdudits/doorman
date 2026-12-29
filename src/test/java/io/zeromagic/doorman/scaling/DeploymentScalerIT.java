@@ -17,7 +17,7 @@ package io.zeromagic.doorman.scaling;
 
 import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
 import io.fabric8.kubernetes.api.model.apps.DeploymentBuilder;
-import io.zeromagic.doorman.k3s.K3sClusterExtension;
+import io.zeromagic.doorman.cluster.TestClusterExtension;
 import io.zeromagic.doorman.kubernetes.DeploymentStateReader;
 import io.zeromagic.doorman.kubernetes.crd.ScalingPolicy;
 import io.zeromagic.doorman.kubernetes.crd.ScalingPolicyPhase;
@@ -42,12 +42,12 @@ class DeploymentScalerIT {
     private static final String POLICY  = "scaler-it-policy";
 
     @RegisterExtension
-    static final K3sClusterExtension K3S = new K3sClusterExtension("doorman-scaler-it");
+    static final TestClusterExtension CLUSTER = new TestClusterExtension("doorman-scaler-it");
 
     @Test
     void beginScalingDown_patchesDeploymentReplicasToZero() {
-        var ns     = K3S.namespace();
-        var facade = K3S.facade();
+        var ns     = CLUSTER.namespace();
+        var facade = CLUSTER.facade();
 
         // Create a real deployment with 2 replicas
         var deployment = new DeploymentBuilder()
@@ -65,7 +65,7 @@ class DeploymentScalerIT {
                     .endTemplate()
                 .endSpec()
                 .build();
-        K3S.client().apps().deployments().inNamespace(ns).resource(deployment).create();
+        CLUSTER.client().apps().deployments().inNamespace(ns).resource(deployment).create();
 
         try {
             // DeploymentStateReader: report spec=2, ready=2 so registry starts in Running state
@@ -92,15 +92,15 @@ class DeploymentScalerIT {
             registry.beginScalingDown(ns, SERVICE);
 
             // Poll the deployment spec from k3s
-            var updated = K3S.client().apps().deployments().inNamespace(ns).withName(DEPLOY).get();
+            var updated = CLUSTER.client().apps().deployments().inNamespace(ns).withName(DEPLOY).get();
             assertThat(updated).isNotNull();
             assertThat(updated.getSpec().getReplicas())
                     .as("deployment.spec.replicas must be 0 after beginScalingDown")
                     .isEqualTo(0);
 
         } finally {
-            try { K3S.client().apps().deployments().inNamespace(ns).withName(DEPLOY).delete(); } catch (Exception ignored) {}
-            try { K3S.client().resources(ScalingPolicy.class).inNamespace(ns).withName(POLICY).delete(); } catch (Exception ignored) {}
+            try { CLUSTER.client().apps().deployments().inNamespace(ns).withName(DEPLOY).delete(); } catch (Exception ignored) {}
+            try { CLUSTER.client().resources(ScalingPolicy.class).inNamespace(ns).withName(POLICY).delete(); } catch (Exception ignored) {}
         }
     }
 
@@ -119,6 +119,6 @@ class DeploymentScalerIT {
         policy.setSpec(spec);
         policy.setStatus(status);
 
-        return K3S.client().resources(ScalingPolicy.class).inNamespace(ns).resource(policy).create();
+        return CLUSTER.client().resources(ScalingPolicy.class).inNamespace(ns).resource(policy).create();
     }
 }

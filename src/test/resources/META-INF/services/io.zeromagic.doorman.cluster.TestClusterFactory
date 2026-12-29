@@ -1,0 +1,3 @@
+io.zeromagic.doorman.k3s.K3sTestClusterFactory
+io.zeromagic.doorman.kubeconfig.KubeconfigTestClusterFactory
+io.zeromagic.doorman.kind.KindTestClusterFactory

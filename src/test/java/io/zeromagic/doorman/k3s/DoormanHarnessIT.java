@@ -16,6 +16,7 @@
 package io.zeromagic.doorman.k3s;
 
 import io.zeromagic.doorman.cli.TraefikConfig;
+import io.zeromagic.doorman.cluster.DoormanSystemHarness;
 import io.zeromagic.doorman.scaling.ScaledApplicationRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -35,10 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DoormanHarnessIT {
 
     @RegisterExtension
-    static final TraefikK3sExtension K3S = new TraefikK3sExtension("harness-it");
-
-    @RegisterExtension
-    static final DoormanSystemHarness HARNESS = new DoormanSystemHarness(K3S, "30s", "2s");
+    static final DoormanSystemHarness HARNESS = new DoormanSystemHarness("harness-it", "30s", "2s");
 
     /** AC#1: harness starts and stops cleanly — if we reach here, beforeAll succeeded. */
     @Test
@@ -63,7 +61,7 @@ class DoormanHarnessIT {
     /** AC#3: Kubernetes informers receive events — create a ScalingPolicy and wait for registry acknowledgement. */
     @Test
     void informers_receive_k8s_events() throws Exception {
-        var ns = K3S.namespace();
+        var ns = HARNESS.namespace();
         HARNESS.deployEchoApp(ns, "echo-ac3");
         HARNESS.createIngress(ns, "echo-ac3.test", "echo-ac3");
         HARNESS.createScalingPolicy(ns, "policy-ac3", "echo-ac3", "echo-ac3", "echo-ac3");
@@ -93,11 +91,11 @@ class DoormanHarnessIT {
      */
     @Test
     void doorman_endpoint_reachable_via_traefik() throws Exception {
-        var ns = K3S.namespace();
+        var ns = HARNESS.namespace();
         HARNESS.createProxyService(ns, "system-proxy");
         HARNESS.createIngress(ns, "system.test", "system-proxy");
 
-        int traefikPort = K3S.traefikHttpPort();
+        int traefikPort = HARNESS.traefikHttpPort();
 
         // Traefik uses the Host header to match the ingress rule
         var response = HttpClient.newHttpClient().send(

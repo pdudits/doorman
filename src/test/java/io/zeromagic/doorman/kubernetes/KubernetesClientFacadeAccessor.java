@@ -41,6 +41,16 @@ public class KubernetesClientFacadeAccessor {
         return new KubernetesClientFacade(Optional.of(new KubernetesConfig.Context(kubeContext)), DUMMY_CONFIG);
     }
 
+    /** Creates a facade configured from any {@link KubernetesConfig}. */
+    public static KubernetesFacade create(KubernetesConfig config) {
+        return new KubernetesClientFacade(Optional.of(config), DUMMY_CONFIG);
+    }
+
+    /** Creates a facade configured from any {@link KubernetesConfig} with a specific {@link DoormanConfig}. */
+    public static KubernetesFacade create(KubernetesConfig config, DoormanConfig doormanConfig) {
+        return new KubernetesClientFacade(Optional.of(config), doormanConfig);
+    }
+
     /** Creates a facade configured from a raw kubeconfig YAML string (e.g. from K3sContainer). */
     public static KubernetesFacade createFromKubeConfigYaml(String kubeConfigYaml) {
         return new KubernetesClientFacade(Optional.of(new KubernetesConfig.Raw(kubeConfigYaml)), DUMMY_CONFIG);

@@ -1,0 +1,12 @@
+providers:
+  kubernetesIngress: {}
+metrics:
+  prometheus:
+    entryPoint: metrics
+ports:
+  metrics:
+    port: 9100
+    expose:
+      default: false
+    exposedPort: 9100
+    protocol: TCP

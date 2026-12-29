@@ -25,8 +25,7 @@ import java.io.InputStream;
  * Idempotent setup and teardown of the Doorman CRD and a test namespace
  * against a given {@link KubernetesClient}.
  *
- * <p>Used by both {@link ManualInClusterExtension} (real cluster) and
- * {@code K3sClusterExtension} (Testcontainers) to share lifecycle logic.
+ * <p>Used by test cluster backends (k3s Testcontainers, kubeconfig, kind) to share lifecycle logic.
  */
 public class DoormanClusterSetup {
 

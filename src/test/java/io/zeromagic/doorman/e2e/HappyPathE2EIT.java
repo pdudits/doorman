@@ -15,8 +15,7 @@
  */
 package io.zeromagic.doorman.e2e;
 
-import io.zeromagic.doorman.k3s.DoormanSystemHarness;
-import io.zeromagic.doorman.k3s.TraefikK3sExtension;
+import io.zeromagic.doorman.cluster.DoormanSystemHarness;
 import io.zeromagic.doorman.kubernetes.crd.ScalingPolicyPhase;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -52,10 +51,7 @@ class HappyPathE2EIT {
 
     /** Short idle timeout so the test doesn't take too long waiting for scale-down. */
     @RegisterExtension
-    static final TraefikK3sExtension K3S = new TraefikK3sExtension("e2e-happy-path");
-
-    @RegisterExtension
-    static final DoormanSystemHarness HARNESS = new DoormanSystemHarness(K3S, "10s", "2s");
+    static final DoormanSystemHarness HARNESS = new DoormanSystemHarness("e2e-happy-path", "10s", "2s");
 
     // HttpClient that follows redirects — makes the held-request transparent to the caller
     private final HttpClient http = HttpClient.newBuilder()
@@ -64,7 +60,7 @@ class HappyPathE2EIT {
 
     @Test
     void happy_path_end_to_end() throws Exception {
-        String ns = K3S.namespace();
+        String ns = HARNESS.namespace();
         String appName = "echo-e2e";
         String policyName = "echo-e2e";
         String host = appName + ".test";
@@ -81,7 +77,7 @@ class HappyPathE2EIT {
 
         // ── Phase 2: Baseline — initial traffic reaches echo ───────────────────
         LOG.info("=== Phase 2: Baseline — verifying initial GET returns 200 ===");
-        String traefikBase = "http://" + host + ":" + K3S.traefikHttpPort();
+        String traefikBase = "http://" + host + ":" + HARNESS.traefikHttpPort();
         var baselineResp = http.send(
                 HttpRequest.newBuilder(URI.create(traefikBase + "/baseline"))
                         .build(),

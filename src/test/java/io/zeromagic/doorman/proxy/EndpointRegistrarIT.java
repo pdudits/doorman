@@ -19,7 +19,7 @@ import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
 import io.fabric8.kubernetes.api.model.ServiceBuilder;
 import io.fabric8.kubernetes.api.model.apps.DeploymentBuilder;
 import io.zeromagic.doorman.cli.DoormanConfig;
-import io.zeromagic.doorman.k3s.K3sClusterExtension;
+import io.zeromagic.doorman.cluster.TestClusterExtension;
 import io.zeromagic.doorman.kubernetes.DeploymentStateReader;
 import io.zeromagic.doorman.kubernetes.KubernetesFacade;
 import io.zeromagic.doorman.kubernetes.crd.ScalingPolicy;
@@ -58,15 +58,15 @@ class EndpointRegistrarIT {
     private static final DoormanConfig DOORMAN_CONFIG = new DoormanConfig(DOORMAN_IP, PROXY_PORT, Duration.ofSeconds(60), Duration.ofMillis(50));
 
     @RegisterExtension
-    static final K3sClusterExtension K3S = new K3sClusterExtension("doorman-registrar-it");
+    static final TestClusterExtension CLUSTER = new TestClusterExtension("doorman-registrar-it");
     private String ns;
     private KubernetesFacade facade;
     private ProxyEndpointHandler registrar;
 
     @BeforeEach
     void setUp() {
-        this.ns     = K3S.namespace();
-        this.facade = K3S.facade(DOORMAN_CONFIG);
+        this.ns     = CLUSTER.namespace();
+        this.facade = CLUSTER.facade(DOORMAN_CONFIG);
         this.registrar = new ProxyEndpointHandler(facade, new DoormanConfig(DOORMAN_IP, PROXY_PORT, Duration.ofSeconds(60), Duration.ofMillis(50)));
         registrar.watch();
         createService(ns);
@@ -86,7 +86,7 @@ class EndpointRegistrarIT {
             registrar.register(ns, SERVICE);
 
             // Doorman EndpointSlice must exist and contain Doorman IP
-            var slices = K3S.client().discovery().v1().endpointSlices()
+            var slices = CLUSTER.client().discovery().v1().endpointSlices()
                     .inNamespace(ns).withLabel("kubernetes.io/service-name", SERVICE).list().getItems();
             assertThat(slices).as("at least one EndpointSlice should exist").isNotEmpty();
             boolean doormanInSlice = slices.stream()
@@ -97,7 +97,7 @@ class EndpointRegistrarIT {
             assertThat(doormanInSlice).as("Doorman IP must be in EndpointSlice").isTrue();
 
             // Classic Endpoints must contain Doorman IP
-            var ep = K3S.client().endpoints().inNamespace(ns).withName(SERVICE).get();
+            var ep = CLUSTER.client().endpoints().inNamespace(ns).withName(SERVICE).get();
             assertThat(ep).as("classic Endpoints must exist").isNotNull();
             boolean doormanInEp = ep.getSubsets().stream()
                     .flatMap(s -> s.getAddresses().stream())
@@ -106,7 +106,7 @@ class EndpointRegistrarIT {
 
             // Idempotency: second register() must not duplicate entries
             registrar.register(ns, SERVICE);
-            var slicesAfter = K3S.client().discovery().v1().endpointSlices()
+            var slicesAfter = CLUSTER.client().discovery().v1().endpointSlices()
                     .inNamespace(ns).withLabel("kubernetes.io/service-name", SERVICE).list().getItems();
             long count = slicesAfter.stream()
                     .filter(s -> s.getEndpoints() != null)
@@ -127,11 +127,11 @@ class EndpointRegistrarIT {
             registrar.register(ns, SERVICE);
             registrar.deregister(ns, SERVICE);
 
-            var doormanSlice = K3S.client().discovery().v1().endpointSlices()
+            var doormanSlice = CLUSTER.client().discovery().v1().endpointSlices()
                     .inNamespace(ns).withName("doorman-" + SERVICE).get();
             assertThat(doormanSlice).as("doorman EndpointSlice must be deleted after deregister").isNull();
 
-            var ep = K3S.client().endpoints().inNamespace(ns).withName(SERVICE).get();
+            var ep = CLUSTER.client().endpoints().inNamespace(ns).withName(SERVICE).get();
             if (ep != null && ep.getSubsets() != null) {
                 boolean stillPresent = ep.getSubsets().stream()
                         .flatMap(s -> s.getAddresses() != null
@@ -154,7 +154,7 @@ class EndpointRegistrarIT {
                     .addNewPort().withPort(80).withName("http").endPort()
                 .endSpec()
                 .build();
-        K3S.client().services().inNamespace(ns).resource(svc).createOrReplace();
+        CLUSTER.client().services().inNamespace(ns).resource(svc).createOrReplace();
     }
 
     private void createDeployment(String ns) {
@@ -171,7 +171,7 @@ class EndpointRegistrarIT {
                     .endTemplate()
                 .endSpec()
                 .build();
-        K3S.client().apps().deployments().inNamespace(ns).resource(dep).createOrReplace();
+        CLUSTER.client().apps().deployments().inNamespace(ns).resource(dep).createOrReplace();
     }
 
     private ScalingPolicy createScalingPolicy(String ns) {
@@ -186,11 +186,11 @@ class EndpointRegistrarIT {
         policy.setMetadata(new ObjectMetaBuilder().withNamespace(ns).withName(POLICY).build());
         policy.setSpec(spec);
         policy.setStatus(status);
-        return K3S.client().resources(ScalingPolicy.class).inNamespace(ns).resource(policy).create();
+        return CLUSTER.client().resources(ScalingPolicy.class).inNamespace(ns).resource(policy).create();
     }
 
     private void safeDelete(String ns, io.zeromagic.doorman.kubernetes.KubernetesFacade facade) {
         try { registrar.deregister(ns, SERVICE); } catch (Exception ignored) {}
-        try { K3S.client().services().inNamespace(ns).withName(SERVICE).delete(); } catch (Exception ignored) {}
+        try { CLUSTER.client().services().inNamespace(ns).withName(SERVICE).delete(); } catch (Exception ignored) {}
     }
 }

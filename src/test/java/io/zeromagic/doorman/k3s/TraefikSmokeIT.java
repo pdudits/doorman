@@ -20,6 +20,7 @@ import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.ServiceBuilder;
 import io.fabric8.kubernetes.api.model.apps.DeploymentBuilder;
 import io.fabric8.kubernetes.api.model.networking.v1.IngressBuilder;
+import io.zeromagic.doorman.cluster.TestClusterExtension;
 import io.zeromagic.doorman.traffic.OpenMetricsParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -36,8 +37,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
 /**
- * Smoke tests verifying that {@link TraefikK3sExtension} correctly exposes Traefik HTTP routing
- * and Prometheus metrics from a k3s Testcontainers cluster.
+ * Smoke tests verifying that the configured test cluster backend correctly exposes Traefik HTTP
+ * routing and Prometheus metrics.
  *
  * <p>Uses {@code mendhak/http-https-echo} as the backend server because it reflects the request
  * method and body back in the JSON response — the same echo server will be reused in E2E tests
@@ -50,12 +51,12 @@ class TraefikSmokeIT {
     private static final String ECHO_IMAGE   = "mendhak/http-https-echo:latest";
 
     @RegisterExtension
-    static final TraefikK3sExtension K3S = new TraefikK3sExtension("traefik-smoke-it");
+    static final TestClusterExtension CLUSTER = new TestClusterExtension("traefik-smoke-it");
 
     @Test
     void echo_server_accessible_through_traefik() throws Exception {
-        var ns     = K3S.namespace();
-        var client = K3S.client();
+        var ns     = CLUSTER.namespace();
+        var client = CLUSTER.client();
 
         client.apps().deployments().inNamespace(ns).resource(
                 new DeploymentBuilder()
@@ -119,7 +120,7 @@ class TraefikSmokeIT {
         // TestDotResolverProvider resolves echo-smoke.test → loopback;
         // HttpClient sets Host: echo-smoke.test automatically (Traefik strips port for host matching)
         var httpClient = HttpClient.newHttpClient();
-        var url        = URI.create("http://" + ECHO_HOST + ":" + K3S.traefikHttpPort() + "/probe");
+        var url        = URI.create("http://" + ECHO_HOST + ":" + CLUSTER.traefikHttpPort() + "/probe");
         var body       = "{\"hello\":\"doorman\"}";
 
         String responseBody = retryUntilSuccess(httpClient, url, body, Duration.ofSeconds(30));
@@ -133,7 +134,7 @@ class TraefikSmokeIT {
         var httpClient = HttpClient.newHttpClient();
         var response   = httpClient.send(
                 HttpRequest.newBuilder()
-                        .uri(URI.create(K3S.traefikMetricsUrl()))
+                        .uri(URI.create(CLUSTER.traefikMetricsUrl()))
                         .GET().build(),
                 HttpResponse.BodyHandlers.ofString());
 
@@ -157,8 +158,8 @@ class TraefikSmokeIT {
      */
     @Test
     void traefik_generates_per_service_request_counter() throws Exception {
-        var ns = K3S.namespace();
-        var client = K3S.client();
+        var ns = CLUSTER.namespace();
+        var client = CLUSTER.client();
 
         // Deploy the echo app (reuse the same image + setup as echo_server_accessible_through_traefik)
         client.apps().deployments().inNamespace(ns).resource(
@@ -218,7 +219,7 @@ class TraefikSmokeIT {
         // Route a request through Traefik so it records a counter for the echo-metrics service.
         var httpClient = HttpClient.newHttpClient();
         retryUntilSuccess(httpClient,
-                URI.create("http://echo-metrics.test:" + K3S.traefikHttpPort() + "/"),
+                URI.create("http://echo-metrics.test:" + CLUSTER.traefikHttpPort() + "/"),
                 "{}", Duration.ofSeconds(30));
 
         // Traefik service label: {namespace}-{serviceName}-{ingressBackendPort}@kubernetes
@@ -231,7 +232,7 @@ class TraefikSmokeIT {
         while (found.get() == null && Instant.now().isBefore(deadline)) {
             var metricsResp = httpClient.send(
                     HttpRequest.newBuilder()
-                            .uri(URI.create(K3S.traefikMetricsUrl()))
+                            .uri(URI.create(CLUSTER.traefikMetricsUrl()))
                             .GET().build(),
                     HttpResponse.BodyHandlers.ofString());
             parser.parse(metricsResp.body(), sample -> {
@@ -282,7 +283,7 @@ class TraefikSmokeIT {
             throws InterruptedException {
         var deadline = Instant.now().plusSeconds(120);
         while (Instant.now().isBefore(deadline)) {
-            var pods = K3S.client().pods().inNamespace(ns)
+            var pods = CLUSTER.client().pods().inNamespace(ns)
                     .withLabel(labelKey, labelValue).list().getItems();
             if (!pods.isEmpty() && pods.stream().allMatch(this::isPodReady)) return;
             Thread.sleep(2_000);
