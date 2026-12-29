@@ -64,7 +64,7 @@ class EndpointRegistrarIT {
     private ProxyEndpointHandler registrar;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         this.ns     = CLUSTER.namespace();
         this.facade = CLUSTER.facade(DOORMAN_CONFIG);
         this.registrar = new ProxyEndpointHandler(facade, new DoormanConfig(DOORMAN_IP, PROXY_PORT, Duration.ofSeconds(60), Duration.ofMillis(50)));
@@ -146,7 +146,7 @@ class EndpointRegistrarIT {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private void createService(String ns) {
+    private void createService(String ns) throws InterruptedException {
         var svc = new ServiceBuilder()
                 .withNewMetadata().withName(SERVICE).withNamespace(ns).endMetadata()
                 .withNewSpec()
@@ -155,6 +155,16 @@ class EndpointRegistrarIT {
                 .endSpec()
                 .build();
         CLUSTER.client().services().inNamespace(ns).resource(svc).createOrReplace();
+
+        // Wait for kube-controller-manager to create the classic Endpoints object the registrar edits.
+        long deadline = System.currentTimeMillis() + 15_000;
+        while (System.currentTimeMillis() < deadline) {
+            if (CLUSTER.client().endpoints().inNamespace(ns).withName(SERVICE).get() != null) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Classic Endpoints for service " + SERVICE + " was not created within 15s");
     }
 
     private void createDeployment(String ns) {
