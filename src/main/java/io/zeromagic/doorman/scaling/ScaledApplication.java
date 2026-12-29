@@ -49,7 +49,16 @@ public class ScaledApplication {
     public record Snapshot(String namespace, String policyName,
                            String serviceName, String deploymentName,
                            int targetReplicas,
-                           Duration idleTimeout) {}
+                           Duration idleTimeout,
+                           String policyUid) {
+
+        public Snapshot(String namespace, String policyName,
+                        String serviceName, String deploymentName,
+                        int targetReplicas,
+                        Duration idleTimeout) {
+            this(namespace, policyName, serviceName, deploymentName, targetReplicas, idleTimeout, null);
+        }
+    }
 
     /**
      * Result of {@link #awaitReady()}.

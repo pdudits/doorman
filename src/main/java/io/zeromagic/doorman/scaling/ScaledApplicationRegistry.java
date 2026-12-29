@@ -19,6 +19,7 @@ import io.fabric8.kubernetes.api.model.apps.Deployment;
 import io.zeromagic.doorman.cli.DurationParser;
 import io.zeromagic.doorman.cli.TraefikConfig;
 import io.zeromagic.doorman.kubernetes.DeploymentStateReader;
+import io.zeromagic.doorman.kubernetes.ScalingPolicyEventRecorder;
 import io.zeromagic.doorman.kubernetes.ScalingPolicyStatusPatcher;
 import io.zeromagic.doorman.kubernetes.ServiceScaler;
 import io.zeromagic.doorman.kubernetes.crd.ScalingPolicy;
@@ -61,6 +62,7 @@ public class ScaledApplicationRegistry
     private final ServiceScaler scaler;
     private final EndpointRegistrar registrar;
     private final DeploymentStateReader deploymentReader;
+    private final ScalingPolicyEventRecorder eventRecorder;
     private final Duration globalIdleTimeout;
 
     @jakarta.inject.Inject
@@ -68,23 +70,35 @@ public class ScaledApplicationRegistry
                                      ServiceScaler scaler,
                                      EndpointRegistrar registrar,
                                      DeploymentStateReader deploymentReader,
+                                     ScalingPolicyEventRecorder eventRecorder,
                                      TraefikConfig traefikConfig) {
-        this(statusPatcher, scaler, registrar, deploymentReader,
+        this(statusPatcher, scaler, registrar, deploymentReader, eventRecorder,
                 DurationParser.parse(traefikConfig.idleTimeout()));
     }
 
     /**
-     * Test constructor — accepts a pre-parsed global idle timeout.
+     * Test constructor — accepts a pre-parsed global idle timeout and no-op event recorder.
      */
     public ScaledApplicationRegistry(ScalingPolicyStatusPatcher statusPatcher,
                                      ServiceScaler scaler,
                                      EndpointRegistrar registrar,
                                      DeploymentStateReader deploymentReader,
                                      Duration globalIdleTimeout) {
+        this(statusPatcher, scaler, registrar, deploymentReader,
+                ScalingPolicyEventRecorder.NO_OP, globalIdleTimeout);
+    }
+
+    public ScaledApplicationRegistry(ScalingPolicyStatusPatcher statusPatcher,
+                                     ServiceScaler scaler,
+                                     EndpointRegistrar registrar,
+                                     DeploymentStateReader deploymentReader,
+                                     ScalingPolicyEventRecorder eventRecorder,
+                                     Duration globalIdleTimeout) {
         this.statusPatcher = statusPatcher;
         this.scaler = scaler;
         this.registrar = registrar;
         this.deploymentReader = deploymentReader;
+        this.eventRecorder = eventRecorder;
         this.globalIdleTimeout = globalIdleTimeout;
     }
 
@@ -109,7 +123,8 @@ public class ScaledApplicationRegistry
                 meta.getNamespace(), meta.getName(),
                 spec.getServiceName(), spec.getDeploymentName(),
                 targetReplicas,
-                resolveIdleTimeout(spec.getIdleTimeout()));
+                resolveIdleTimeout(spec.getIdleTimeout()),
+                meta.getUid());
 
         var app = new ScaledApplication(snapshot, initialState);
         byPolicyKey.put(policyKey, app);
@@ -120,6 +135,7 @@ public class ScaledApplicationRegistry
         if (initialState instanceof ServiceState.ScaledDown) {
             registrar.register(meta.getNamespace(), spec.getServiceName());
         }
+        recordStateEvent(app, initialState);
         LOG.info("Registered {}/{} → {} (target={})",
                 meta.getNamespace(), meta.getName(),
                 initialState.getClass().getSimpleName(), targetReplicas);
@@ -141,7 +157,8 @@ public class ScaledApplicationRegistry
                     meta.getNamespace(), meta.getName(),
                     spec.getServiceName(), spec.getDeploymentName(),
                     old.targetReplicas(),
-                    resolveIdleTimeout(spec.getIdleTimeout()));
+                    resolveIdleTimeout(spec.getIdleTimeout()),
+                    meta.getUid());
             app.updateSnapshot(newSnap);
             deploymentIndex.put(deploymentKey(meta.getNamespace(), spec.getDeploymentName()),
                     policyKey(meta.getNamespace(), meta.getName()));
@@ -183,6 +200,7 @@ public class ScaledApplicationRegistry
                 patchStatus(app);
                 var snap = app.snapshot();
                 registrar.register(snap.namespace(), snap.serviceName());
+                recordStateEvent(app, app.currentState());
             }
         } else if (ready >= 1) {
             // Only deregister Doorman and confirm running during scale-up or manual scale-up
@@ -194,6 +212,7 @@ public class ScaledApplicationRegistry
                 registrar.deregister(snap.namespace(), snap.serviceName());
                 if (app.confirmRunning()) {
                     patchStatus(app);
+                    recordStateEvent(app, app.currentState());
                 }
             }
         }
@@ -223,6 +242,7 @@ public class ScaledApplicationRegistry
             var snap = app.snapshot();
             patchStatus(app);
             scaler.scaleUp(snap.namespace(), snap.deploymentName(), snap.targetReplicas());
+            recordStateEvent(app, app.currentState());
         }
         return result.future();
     }
@@ -246,6 +266,7 @@ public class ScaledApplicationRegistry
                 // where Traefik has no backend at all.
                 registrar.register(snap.namespace(), snap.serviceName());
                 scaler.scaleDown(snap.namespace(), snap.deploymentName());
+                recordStateEvent(app, app.currentState());
             }
         }, () -> LOG.warn("beginScalingDown called for unmanaged service {}/{}", namespace, serviceName));
     }
@@ -276,6 +297,29 @@ public class ScaledApplicationRegistry
         var snap = app.snapshot();
         statusPatcher.patch(snap.namespace(), snap.policyName(),
                 toPhase(app.currentState()), snap.targetReplicas(), null);
+    }
+
+    private void recordStateEvent(ScaledApplication app, ServiceState state) {
+        try {
+            var snap = app.snapshot();
+            String reason = stateReason(state);
+            String message = "ScalingPolicy for service " + snap.serviceName() + " transitioned to " + reason;
+            eventRecorder.recordEvent(snap.namespace(), snap.policyName(), snap.policyUid(),
+                    "Normal", reason, message);
+        } catch (Exception e) {
+            LOG.warn("Failed to record state transition event for {}/{}: {}",
+                    app.snapshot().namespace(), app.snapshot().policyName(), e.getMessage());
+        }
+    }
+
+    private static String stateReason(ServiceState state) {
+        return switch (state) {
+            case ServiceState.Running() -> "Running";
+            case ServiceState.ScalingDown() -> "ScalingDown";
+            case ServiceState.ScaledDown ignored -> "ScaledDown";
+            case ServiceState.ScalingUp ignored -> "ScalingUp";
+            case ServiceState.Stopped() -> "Stopped";
+        };
     }
 
     private void withApp(String indexKey, java.util.function.Consumer<ScaledApplication> action) {

@@ -18,8 +18,11 @@ package io.zeromagic.doorman.kubernetes;
 import io.avaje.inject.PreDestroy;
 import io.fabric8.kubernetes.api.model.Endpoints;
 import io.fabric8.kubernetes.api.model.EndpointsBuilder;
+import io.fabric8.kubernetes.api.model.EventBuilder;
+import io.fabric8.kubernetes.api.model.EventSourceBuilder;
 import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
+import io.fabric8.kubernetes.api.model.ObjectReferenceBuilder;
 import io.fabric8.kubernetes.api.model.OwnerReferenceBuilder;
 import io.fabric8.kubernetes.api.model.Service;
 import io.fabric8.kubernetes.api.model.discovery.v1.EndpointSlice;
@@ -119,6 +122,42 @@ class KubernetesClientFacade implements KubernetesFacade {
             client.resource(policy).updateStatus();
         } catch (Exception e) {
             LOG.warn("Failed to patch status for ScalingPolicy {}/{}: {}", namespace, name, e.getMessage());
+        }
+    }
+
+    // ── ScalingPolicyEventRecorder ────────────────────────────────────────────
+
+    @Override
+    public void recordEvent(String namespace, String policyName, String policyUid,
+                            String type, String reason, String message) {
+        try {
+            String timestamp = OffsetDateTime.now().toString();
+            var involvedObject = new ObjectReferenceBuilder()
+                    .withApiVersion("doorman.zeromagic.io/v1alpha1")
+                    .withKind("ScalingPolicy")
+                    .withName(policyName)
+                    .withNamespace(namespace)
+                    .withUid(policyUid)
+                    .build();
+            var event = new EventBuilder()
+                    .withNewMetadata()
+                        .withName(policyName + "-" + Long.toHexString(System.nanoTime()))
+                        .withNamespace(namespace)
+                    .endMetadata()
+                    .withInvolvedObject(involvedObject)
+                    .withType(type)
+                    .withReason(reason)
+                    .withMessage(message)
+                    .withAction(reason)
+                    .withFirstTimestamp(timestamp)
+                    .withLastTimestamp(timestamp)
+                    .withCount(1)
+                    .withSource(new EventSourceBuilder().withComponent("doorman").build())
+                    .build();
+            client.v1().events().inNamespace(namespace).resource(event).create();
+        } catch (Exception e) {
+            LOG.warn("Failed to record Kubernetes Event for ScalingPolicy {}/{}: {}",
+                    namespace, policyName, e.getMessage(), e);
         }
     }
 

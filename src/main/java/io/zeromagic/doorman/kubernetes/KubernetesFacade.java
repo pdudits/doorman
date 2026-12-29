@@ -28,7 +28,8 @@ import java.util.Optional;
  * Single interface to all Kubernetes operations needed by Doorman.
  * The production implementation is {@link KubernetesClientFacade}.
  */
-public interface KubernetesFacade extends DeploymentStateReader, ScalingPolicyStatusPatcher, ServiceScaler {
+public interface KubernetesFacade extends DeploymentStateReader, ScalingPolicyStatusPatcher, ServiceScaler,
+        ScalingPolicyEventRecorder {
 
     /** Watch resources of the given type, optionally scoped to namespace and/or label selector. */
     <T extends HasMetadata> AutoCloseable inform(

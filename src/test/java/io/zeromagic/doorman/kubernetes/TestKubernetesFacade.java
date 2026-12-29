@@ -70,6 +70,8 @@ public class TestKubernetesFacade implements KubernetesFacade {
     @Override public void patch(String namespace, String name, ScalingPolicyPhase phase, Integer targetReplicas, String message) {}
     @Override public void scaleUp(String namespace, String deploymentName, int targetReplicas) {}
     @Override public void scaleDown(String namespace, String deploymentName) {}
+    @Override public void recordEvent(String namespace, String policyName, String policyUid,
+                                     String type, String reason, String message) {}
 
     // ── Ingress stubs ─────────────────────────────────────────────────────────
 

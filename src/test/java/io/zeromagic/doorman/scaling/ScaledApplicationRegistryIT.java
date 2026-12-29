@@ -168,6 +168,53 @@ class ScaledApplicationRegistryIT {
         }
     }
 
+    @Test
+    void emitsKubernetesEventsReferencingScalingPolicyForStateTransitions() {
+        var ns = CLUSTER.namespace();
+        var facade = CLUSTER.facade();
+        var registry = new ScaledApplicationRegistry(
+                facade,
+                new ServiceScaler() {
+                    @Override public void scaleUp(String n, String d, int r) {}
+                    @Override public void scaleDown(String n, String d) {}
+                },
+                new EndpointRegistrar() {
+                    @Override public void register(String n, String s) {}
+                    @Override public void deregister(String n, String s) {}
+                },
+                (namespace, dep) -> Optional.of(new DeploymentStateReader.DeploymentState(1, 1)),
+                facade,
+                Duration.ofMinutes(5));
+
+        var policy = createScalingPolicy(ns);
+        try {
+            registry.onPolicyAdded(policy);
+            registry.beginScalingDown(ns, SERVICE);
+
+            var events = CLUSTER.client().v1().events().inNamespace(ns).list().getItems().stream()
+                    .filter(e -> e.getInvolvedObject() != null
+                            && "ScalingPolicy".equals(e.getInvolvedObject().getKind())
+                            && POLICY.equals(e.getInvolvedObject().getName()))
+                    .toList();
+            assertThat(events).extracting(e -> e.getReason())
+                    .as("events should cover initial Running and ScalingDown transitions")
+                    .contains("Running", "ScalingDown");
+            assertThat(events).allSatisfy(e -> {
+                assertThat(e.getType()).isEqualTo("Normal");
+                assertThat(e.getInvolvedObject().getNamespace()).isEqualTo(ns);
+                assertThat(e.getInvolvedObject().getApiVersion()).isEqualTo("doorman.zeromagic.io/v1alpha1");
+                assertThat(e.getInvolvedObject().getUid())
+                        .isEqualTo(policy.getMetadata().getUid());
+                assertThat(e.getSource()).isNotNull();
+                assertThat(e.getSource().getComponent()).isEqualTo("doorman");
+                assertThat(e.getMetadata().getName()).isNotBlank();
+            });
+        } finally {
+            try { CLUSTER.client().resources(ScalingPolicy.class).inNamespace(ns).withName(POLICY).delete(); }
+            catch (Exception ignored) {}
+        }
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private ScalingPolicy createScalingPolicy(String ns) {

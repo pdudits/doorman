@@ -41,12 +41,15 @@ class ScaledApplicationRegistryTest {
     record ScaleUpCall(String namespace, String deployment, int replicas) {}
     record ScaleDownCall(String namespace, String deployment) {}
     record RegisterCall(String namespace, String service) {}
+    record EventCall(String namespace, String policyName, String policyUid, String type,
+                     String reason, String message) {}
 
     List<PatchCall> patches;
     List<ScaleUpCall> scaleUpCalls;
     List<ScaleDownCall> scaleDownCalls;
     List<RegisterCall> registerCalls;
     List<RegisterCall> deregisterCalls;
+    List<EventCall> events;
 
     ScaledApplicationRegistry registry;
 
@@ -57,10 +60,17 @@ class ScaledApplicationRegistryTest {
         scaleDownCalls = new ArrayList<>();
         registerCalls = new ArrayList<>();
         deregisterCalls = new ArrayList<>();
+        events = new ArrayList<>();
         registry = registryWith((ns, dep) -> Optional.of(new DeploymentStateReader.DeploymentState(3, 3)));
     }
 
     private ScaledApplicationRegistry registryWith(DeploymentStateReader reader) {
+        return registryWith(reader, (ns, name, uid, type, reason, message) ->
+                events.add(new EventCall(ns, name, uid, type, reason, message)));
+    }
+
+    private ScaledApplicationRegistry registryWith(DeploymentStateReader reader,
+                                                   io.zeromagic.doorman.kubernetes.ScalingPolicyEventRecorder eventRecorder) {
         return new ScaledApplicationRegistry(
                 (ns, name, phase, target, msg) -> patches.add(new PatchCall(ns, name, phase)),
                 new ServiceScaler() {
@@ -72,6 +82,7 @@ class ScaledApplicationRegistryTest {
                     @Override public void deregister(String ns, String svc) { deregisterCalls.add(new RegisterCall(ns, svc)); }
                 },
                 reader,
+                eventRecorder,
                 Duration.ofMinutes(5)
         );
     }
@@ -427,6 +438,48 @@ class ScaledApplicationRegistryTest {
         assertThat(future).isCompletedWithValue(null);
         assertThat(deregisterCalls).hasSize(1);
         assertThat(deregisterCalls.get(0)).isEqualTo(new RegisterCall("ns", "svc"));
+    }
+
+    @Test
+    void events_emittedOnEveryStateTransition_withReasonMatchingState() {
+        var reg = registryWith((ns, dep) -> Optional.of(new DeploymentStateReader.DeploymentState(1, 1)));
+        var policy = policy("ns", "pol", "svc", "dep");
+        policy.getMetadata().setUid("policy-uid-1");
+        reg.onPolicyAdded(policy);
+        reg.beginScalingDown("ns", "svc");
+        reg.onDeploymentChanged(deployment("ns", "dep", 0, 0));
+        reg.awaitReady("ns", "svc");
+        reg.onDeploymentChanged(deployment("ns", "dep", 1, 1));
+
+        assertThat(events).extracting(EventCall::reason)
+                .containsExactly("Running", "ScalingDown", "ScaledDown", "ScalingUp", "Running");
+        assertThat(events).allSatisfy(e -> {
+            assertThat(e.type()).isEqualTo("Normal");
+            assertThat(e.namespace()).isEqualTo("ns");
+            assertThat(e.policyName()).isEqualTo("pol");
+            assertThat(e.policyUid()).isEqualTo("policy-uid-1");
+            assertThat(e.message()).contains(e.reason());
+        });
+    }
+
+    @Test
+    void eventEmissionFailure_doesNotBreakStateTransition() {
+        var throwingRecorder = (io.zeromagic.doorman.kubernetes.ScalingPolicyEventRecorder)
+                (ns, name, uid, type, reason, message) -> {
+                    throw new RuntimeException("event sink unavailable");
+                };
+        var reg = registryWith(
+                (ns, dep) -> Optional.of(new DeploymentStateReader.DeploymentState(1, 1)),
+                throwingRecorder);
+
+        reg.onPolicyAdded(policy("ns", "pol", "svc", "dep"));
+        assertThat(reg.byServiceName("ns", "svc").orElseThrow().currentState())
+                .isInstanceOf(ServiceState.Running.class);
+
+        reg.beginScalingDown("ns", "svc");
+        assertThat(reg.byServiceName("ns", "svc").orElseThrow().currentState())
+                .as("event failure must not prevent the state transition")
+                .isInstanceOf(ServiceState.ScalingDown.class);
     }
 
     @Test
