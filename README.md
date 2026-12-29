@@ -1,5 +1,7 @@
 # Doorman
 
+[![CI](https://github.com/pdudits/doorman/actions/workflows/ci.yml/badge.svg)](https://github.com/pdudits/doorman/actions/workflows/ci.yml)
+
 Doorman is a Kubernetes operator that scales deployments to zero when they receive no traffic, then scales them back up on the first incoming request. While the deployment is scaled down, Doorman registers itself as the service endpoint and holds incoming HTTP requests. Once the deployment is ready, it redirects the held requests with HTTP 307 and removes itself from the endpoint, allowing the real pods to serve traffic normally.
 
 Traefik is currently the supported ingress controller. Doorman reads Traefik's Prometheus metrics to detect inactivity and uses Traefik's error page mechanism to intercept requests to scaled-down services.
@@ -72,6 +74,9 @@ Example: `mvn deploy -P multiplatform`
 | `docker.platforms` | (empty, native) | Comma-separated platform list for buildx |
 
 ## Testing
+
+GitHub Actions runs CI on pushes to `main`/`master` and on pull requests (`.github/workflows/ci.yml`):
+it verifies the full `mvn verify -Pk3s` suite and the blackbox `mvn verify -Pblackbox -Pk3s` suite.
 
 Integration tests (`*IT`) and E2E tests run against a real Kubernetes cluster with Traefik.
 Select the cluster backend with a system property or environment variable:
