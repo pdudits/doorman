@@ -26,6 +26,7 @@ import io.zeromagic.doorman.cli.KubernetesConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testcontainers.containers.output.Slf4jLogConsumer;
+import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.k3s.K3sContainer;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
@@ -35,6 +36,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 
 /**
@@ -77,6 +79,10 @@ public class K3sTestCluster extends AbstractTestCluster {
         // Make the Docker host reachable from inside the container as host.testcontainers.internal.
         // Docker resolves "host-gateway" to the appropriate host IP on each platform.
         container.withExtraHost("host.testcontainers.internal", "host-gateway");
+        container.setWaitStrategy(Wait.forLogMessage(".*Node controller sync successful.*", 1)
+                .withStartupTimeout(Duration.ofMinutes(3)));
+        container.withStartupTimeout(Duration.ofMinutes(3));
+        container.withStartupAttempts(3);
         container.start();
 
         kubeConfigYaml = container.getKubeConfigYaml();
