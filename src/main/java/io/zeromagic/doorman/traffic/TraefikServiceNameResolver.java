@@ -15,6 +15,7 @@
  */
 package io.zeromagic.doorman.traffic;
 
+import io.fabric8.kubernetes.api.model.Service;
 import io.fabric8.kubernetes.api.model.networking.v1.Ingress;
 import io.fabric8.kubernetes.api.model.networking.v1.IngressRule;
 import io.fabric8.kubernetes.api.model.networking.v1.IngressServiceBackend;
@@ -22,12 +23,15 @@ import io.zeromagic.doorman.kubernetes.KubernetesFacade;
 import io.zeromagic.doorman.kubernetes.crd.ScalingPolicy;
 import io.zeromagic.doorman.kubernetes.crd.ScalingPolicySpec;
 import io.zeromagic.doorman.kubernetes.events.ScalingPolicyEvents;
+import io.zeromagic.doorman.kubernetes.events.ServiceEvents;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -43,7 +47,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * cache whenever a policy changes.
  */
 @Singleton
-class TraefikServiceNameResolver implements ScalingPolicyEvents {
+class TraefikServiceNameResolver implements ScalingPolicyEvents, ServiceEvents {
 
     private static final Logger LOG = LoggerFactory.getLogger(TraefikServiceNameResolver.class);
 
@@ -51,6 +55,9 @@ class TraefikServiceNameResolver implements ScalingPolicyEvents {
 
     /** Maps "{namespace}/{serviceName}" → ingressName, populated from ScalingPolicy events. */
     private final ConcurrentHashMap<String, String> policyIndex = new ConcurrentHashMap<>();
+
+    /** Maps "{namespace}/{serviceName}" → (Service port name → Service port number). */
+    private final ConcurrentHashMap<String, Map<String, Integer>> servicePorts = new ConcurrentHashMap<>();
 
     /** Cache: "{namespace}/{serviceName}" → resolved Traefik label (or empty on lookup failure). */
     private final ConcurrentHashMap<String, Optional<String>> cache = new ConcurrentHashMap<>();
@@ -79,6 +86,26 @@ class TraefikServiceNameResolver implements ScalingPolicyEvents {
     public void onPolicyDeleted(ScalingPolicy policy) {
         String key = key(policy.getMetadata().getNamespace(), policy.getSpec().getServiceName());
         policyIndex.remove(key);
+        cache.remove(key);
+    }
+
+    // ── ServiceEvents ─────────────────────────────────────────────────────────
+
+    @Override
+    public void onServiceChanged(Service service) {
+        var meta = service.getMetadata();
+        if (meta == null) return;
+        String key = key(meta.getNamespace(), meta.getName());
+        servicePorts.put(key, extractPortNumberByName(service));
+        cache.remove(key);
+    }
+
+    @Override
+    public void onServiceDeleted(Service service) {
+        var meta = service.getMetadata();
+        if (meta == null) return;
+        String key = key(meta.getNamespace(), meta.getName());
+        servicePorts.remove(key);
         cache.remove(key);
     }
 
@@ -146,9 +173,56 @@ class TraefikServiceNameResolver implements ScalingPolicyEvents {
             IngressServiceBackend svc, String namespace, String serviceName) {
         if (svc == null) return Optional.empty();
         if (!serviceName.equals(svc.getName())) return Optional.empty();
-        // TODO: add handling of translation from service name to number. For now number is required
-        if (svc.getPort() == null || svc.getPort().getNumber() == null) return Optional.empty();
-        return Optional.of(buildLabel(namespace, serviceName, svc.getPort().getNumber()));
+        var port = svc.getPort();
+        if (port == null) return Optional.empty();
+
+        Integer portNumber = port.getNumber();
+        if (portNumber == null) {
+            String portName = port.getName();
+            if (portName == null || portName.isBlank()) return Optional.empty();
+            portNumber = resolveServicePortNumber(namespace, serviceName, portName);
+            if (portNumber == null) {
+                LOG.warn("Service {}/{} has no port named '{}' referenced by Ingress",
+                        namespace, serviceName, portName);
+                return Optional.empty();
+            }
+        }
+        return Optional.of(buildLabel(namespace, serviceName, portNumber));
+    }
+
+    private Integer resolveServicePortNumber(String namespace, String serviceName, String portName) {
+        String key = key(namespace, serviceName);
+        Map<String, Integer> ports = servicePorts.get(key);
+        if (ports == null) {
+            ports = loadServicePorts(namespace, serviceName);
+            servicePorts.put(key, ports);
+        }
+        Integer number = ports.get(portName);
+        if (number == null) {
+            // Refresh once in case a Service event was missed before the informer caught up.
+            ports = loadServicePorts(namespace, serviceName);
+            servicePorts.put(key, ports);
+            number = ports.get(portName);
+        }
+        return number;
+    }
+
+    private Map<String, Integer> loadServicePorts(String namespace, String serviceName) {
+        return facade.getService(namespace, serviceName)
+                .map(TraefikServiceNameResolver::extractPortNumberByName)
+                .orElseGet(Map::of);
+    }
+
+    private static Map<String, Integer> extractPortNumberByName(Service service) {
+        var spec = service.getSpec();
+        if (spec == null || spec.getPorts() == null) return Map.of();
+        Map<String, Integer> result = new HashMap<>();
+        for (var port : spec.getPorts()) {
+            if (port.getName() != null && !port.getName().isBlank() && port.getPort() != null) {
+                result.put(port.getName(), port.getPort());
+            }
+        }
+        return Map.copyOf(result);
     }
 
     private static String buildLabel(String namespace, String serviceName, int port) {

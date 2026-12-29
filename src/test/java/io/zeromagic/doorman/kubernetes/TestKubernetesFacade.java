@@ -17,6 +17,7 @@ package io.zeromagic.doorman.kubernetes;
 
 import io.fabric8.kubernetes.api.model.Endpoints;
 import io.fabric8.kubernetes.api.model.HasMetadata;
+import io.fabric8.kubernetes.api.model.Service;
 import io.fabric8.kubernetes.api.model.discovery.v1.EndpointSlice;
 import io.fabric8.kubernetes.api.model.networking.v1.Ingress;
 import io.fabric8.kubernetes.client.informers.ResourceEventHandler;
@@ -36,6 +37,7 @@ public class TestKubernetesFacade implements KubernetesFacade {
 
     private final Map<Class<?>, ResourceEventHandler<?>> handlers = new HashMap<>();
     private final Map<String, Ingress> ingresses = new HashMap<>();
+    private final Map<String, Service> services = new HashMap<>();
 
     @Override
     public <T extends HasMetadata> AutoCloseable inform(
@@ -83,6 +85,22 @@ public class TestKubernetesFacade implements KubernetesFacade {
     @Override
     public Optional<Ingress> getIngress(String namespace, String name) {
         return Optional.ofNullable(ingresses.get(namespace + "/" + name));
+    }
+
+    // ── Service stubs ─────────────────────────────────────────────────────────
+
+    public void stubService(Service service) {
+        String key = service.getMetadata().getNamespace() + "/" + service.getMetadata().getName();
+        services.put(key, service);
+    }
+
+    public void removeService(String namespace, String name) {
+        services.remove(namespace + "/" + name);
+    }
+
+    @Override
+    public Optional<Service> getService(String namespace, String name) {
+        return Optional.ofNullable(services.get(namespace + "/" + name));
     }
 
     @Override

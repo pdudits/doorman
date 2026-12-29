@@ -15,6 +15,7 @@
  */
 package io.zeromagic.doorman.traffic;
 
+import io.fabric8.kubernetes.api.model.ServiceBuilder;
 import io.fabric8.kubernetes.api.model.networking.v1.IngressBuilder;
 import io.zeromagic.doorman.cluster.TestClusterExtension;
 import io.zeromagic.doorman.kubernetes.crd.ScalingPolicy;
@@ -79,7 +80,112 @@ class TraefikServiceNameResolverIT {
         }
     }
 
+    @Test
+    void resolvesNamedServicePortsAndReactsToServiceChanges() {
+        var client = CLUSTER.client();
+        var ns = CLUSTER.namespace();
+        String serviceName = "named-port-svc";
+        String httpIngress = "named-http-ingress";
+        String grpcIngress = "named-grpc-ingress";
+        String policyName = "named-port-policy";
+
+        createNamedPortService(ns, serviceName);
+        createIngressWithNamedPort(ns, httpIngress, serviceName, "http");
+        createIngressWithNamedPort(ns, grpcIngress, serviceName, "grpc");
+        var policy = createScalingPolicy(ns, policyName, serviceName, httpIngress);
+        try {
+            var resolver = new TraefikServiceNameResolver(CLUSTER.facade());
+            var service = client.services().inNamespace(ns).withName(serviceName).get();
+            resolver.onServiceChanged(service);
+            resolver.onPolicyAdded(policy);
+
+            assertThat(resolver.resolve(ns, serviceName))
+                    .as("http named port resolves to Service port number")
+                    .contains(ns + "-" + serviceName + "-80@kubernetes");
+
+            var updatedPolicy = updatePolicyIngress(ns, policy, grpcIngress);
+            resolver.onPolicyUpdated(policy, updatedPolicy);
+            assertThat(resolver.resolve(ns, serviceName))
+                    .as("grpc named port resolves to Service port number")
+                    .contains(ns + "-" + serviceName + "-9090@kubernetes");
+
+            var updatedService = client.services().inNamespace(ns).withName(serviceName)
+                    .edit(s -> {
+                        s.getSpec().getPorts().stream()
+                                .filter(p -> "grpc".equals(p.getName()))
+                                .forEach(p -> p.setPort(9091));
+                        return s;
+                    });
+            resolver.onServiceChanged(updatedService);
+            assertThat(resolver.resolve(ns, serviceName))
+                    .as("Service port number update invalidates cached resolution")
+                    .contains(ns + "-" + serviceName + "-9091@kubernetes");
+
+            client.services().inNamespace(ns).withName(serviceName).delete();
+            resolver.onServiceDeleted(updatedService);
+            assertThat(resolver.resolve(ns, serviceName))
+                    .as("deleted Service should no longer resolve")
+                    .isEmpty();
+        } finally {
+            try { client.resources(ScalingPolicy.class).inNamespace(ns).withName(policyName).delete(); } catch (Exception ignored) {}
+            try { client.network().v1().ingresses().inNamespace(ns).withName(httpIngress).delete(); } catch (Exception ignored) {}
+            try { client.network().v1().ingresses().inNamespace(ns).withName(grpcIngress).delete(); } catch (Exception ignored) {}
+            try { client.services().inNamespace(ns).withName(serviceName).delete(); } catch (Exception ignored) {}
+        }
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
+
+    private void createNamedPortService(String ns, String serviceName) {
+        var service = new ServiceBuilder()
+                .withNewMetadata().withNamespace(ns).withName(serviceName).endMetadata()
+                .withNewSpec()
+                    .addNewPort().withName("http").withPort(80).endPort()
+                    .addNewPort().withName("grpc").withPort(9090).endPort()
+                .endSpec()
+                .build();
+        CLUSTER.client().services().inNamespace(ns).resource(service).createOrReplace();
+    }
+
+    private void createIngressWithNamedPort(String ns, String ingressName, String serviceName, String portName) {
+        var ingress = new IngressBuilder()
+                .withNewMetadata().withNamespace(ns).withName(ingressName).endMetadata()
+                .withNewSpec()
+                    .addNewRule()
+                        .withNewHttp()
+                            .addNewPath()
+                                .withPath("/")
+                                .withPathType("Prefix")
+                                .withNewBackend()
+                                    .withNewService()
+                                        .withName(serviceName)
+                                        .withNewPort().withName(portName).endPort()
+                                    .endService()
+                                .endBackend()
+                            .endPath()
+                        .endHttp()
+                    .endRule()
+                .endSpec()
+                .build();
+        CLUSTER.client().network().v1().ingresses().inNamespace(ns).resource(ingress).createOrReplace();
+    }
+
+    private ScalingPolicy createScalingPolicy(String ns, String name, String serviceName, String ingressName) {
+        var spec = new ScalingPolicySpec();
+        spec.setServiceName(serviceName);
+        spec.setDeploymentName("named-port-deploy");
+        spec.setIngressName(ingressName);
+        var policy = new ScalingPolicy();
+        policy.getMetadata().setNamespace(ns);
+        policy.getMetadata().setName(name);
+        policy.setSpec(spec);
+        return CLUSTER.client().resources(ScalingPolicy.class).inNamespace(ns).resource(policy).createOrReplace();
+    }
+
+    private ScalingPolicy updatePolicyIngress(String ns, ScalingPolicy existing, String newIngressName) {
+        existing.getSpec().setIngressName(newIngressName);
+        return CLUSTER.client().resources(ScalingPolicy.class).inNamespace(ns).resource(existing).update();
+    }
 
     private void createIngress(String ns, String ingressName, String serviceName, int port) {
         var ingress = new IngressBuilder()

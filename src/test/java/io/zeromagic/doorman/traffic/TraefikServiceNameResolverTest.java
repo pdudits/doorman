@@ -15,6 +15,8 @@
  */
 package io.zeromagic.doorman.traffic;
 
+import io.fabric8.kubernetes.api.model.Service;
+import io.fabric8.kubernetes.api.model.ServiceBuilder;
 import io.fabric8.kubernetes.api.model.networking.v1.Ingress;
 import io.fabric8.kubernetes.api.model.networking.v1.IngressBuilder;
 import io.zeromagic.doorman.kubernetes.TestKubernetesFacade;
@@ -23,6 +25,7 @@ import io.zeromagic.doorman.kubernetes.crd.ScalingPolicySpec;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,6 +43,37 @@ class TraefikServiceNameResolverTest {
     void setUp() {
         facade = new TestKubernetesFacade();
         resolver = new TraefikServiceNameResolver(facade);
+    }
+
+    private Ingress ingressWithRulePortName(String namespace, String name, String serviceName, String portName) {
+        return new IngressBuilder()
+                .withNewMetadata().withNamespace(namespace).withName(name).endMetadata()
+                .withNewSpec()
+                    .addNewRule()
+                        .withNewHttp()
+                            .addNewPath()
+                                .withPath("/")
+                                .withPathType("Prefix")
+                                .withNewBackend()
+                                    .withNewService()
+                                        .withName(serviceName)
+                                        .withNewPort().withName(portName).endPort()
+                                    .endService()
+                                .endBackend()
+                            .endPath()
+                        .endHttp()
+                    .endRule()
+                .endSpec()
+                .build();
+    }
+
+    private Service serviceWithPorts(String namespace, String name, Map<String, Integer> ports) {
+        var builder = new ServiceBuilder()
+                .withNewMetadata().withNamespace(namespace).withName(name).endMetadata()
+                .withNewSpec();
+        ports.forEach((portName, portNumber) -> builder
+                .addNewPort().withName(portName).withPort(portNumber).endPort());
+        return builder.endSpec().build();
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
@@ -187,6 +221,79 @@ class TraefikServiceNameResolverTest {
 
         Optional<String> result = resolver.resolve(NS, SERVICE);
         assertThat(result).isEmpty();
+    }
+
+    @Test
+    void resolve_namedPort_httpAndGrpcResolvedViaService() {
+        var service = serviceWithPorts(NS, SERVICE, Map.of("http", 80, "grpc", 9090));
+        facade.stubService(service);
+        resolver.onServiceChanged(service);
+
+        String ingressHttp = "ingress-http";
+        facade.stubIngress(ingressWithRulePortName(NS, ingressHttp, SERVICE, "http"));
+        resolver.onPolicyAdded(policy(NS, SERVICE, ingressHttp));
+        assertThat(resolver.resolve(NS, SERVICE))
+                .contains("default-my-svc-80@kubernetes");
+
+        String ingressGrpc = "ingress-grpc";
+        facade.stubIngress(ingressWithRulePortName(NS, ingressGrpc, SERVICE, "grpc"));
+        resolver.onPolicyUpdated(policy(NS, SERVICE, ingressHttp), policy(NS, SERVICE, ingressGrpc));
+        assertThat(resolver.resolve(NS, SERVICE))
+                .contains("default-my-svc-9090@kubernetes");
+    }
+
+    @Test
+    void resolve_namedPort_updatesWhenServicePortNumberChanges() {
+        var service = serviceWithPorts(NS, SERVICE, Map.of("http", 80));
+        facade.stubService(service);
+        facade.stubIngress(ingressWithRulePortName(NS, INGRESS_NAME, SERVICE, "http"));
+        resolver.onPolicyAdded(policy(NS, SERVICE, INGRESS_NAME));
+        resolver.onServiceChanged(service);
+        assertThat(resolver.resolve(NS, SERVICE)).contains("default-my-svc-80@kubernetes");
+
+        var updated = serviceWithPorts(NS, SERVICE, Map.of("http", 8081));
+        facade.stubService(updated);
+        resolver.onServiceChanged(updated);
+
+        assertThat(resolver.resolve(NS, SERVICE))
+                .as("cache must be invalidated when Service port number changes")
+                .contains("default-my-svc-8081@kubernetes");
+    }
+
+    @Test
+    void resolve_namedPort_missingPortName_returnsEmpty() {
+        var service = serviceWithPorts(NS, SERVICE, Map.of("http", 80));
+        facade.stubService(service);
+        facade.stubIngress(ingressWithRulePortName(NS, INGRESS_NAME, SERVICE, "grpc"));
+        resolver.onServiceChanged(service);
+        resolver.onPolicyAdded(policy(NS, SERVICE, INGRESS_NAME));
+
+        assertThat(resolver.resolve(NS, SERVICE)).isEmpty();
+    }
+
+    @Test
+    void resolve_namedPort_deletedService_returnsEmpty() {
+        var service = serviceWithPorts(NS, SERVICE, Map.of("http", 80));
+        facade.stubService(service);
+        facade.stubIngress(ingressWithRulePortName(NS, INGRESS_NAME, SERVICE, "http"));
+        resolver.onServiceChanged(service);
+        resolver.onPolicyAdded(policy(NS, SERVICE, INGRESS_NAME));
+        assertThat(resolver.resolve(NS, SERVICE)).contains("default-my-svc-80@kubernetes");
+
+        facade.removeService(NS, SERVICE);
+        resolver.onServiceDeleted(service);
+
+        assertThat(resolver.resolve(NS, SERVICE))
+                .as("deleted service should not resolve")
+                .isEmpty();
+    }
+
+    @Test
+    void resolve_namedPort_missingService_returnsEmpty() {
+        facade.stubIngress(ingressWithRulePortName(NS, INGRESS_NAME, SERVICE, "http"));
+        resolver.onPolicyAdded(policy(NS, SERVICE, INGRESS_NAME));
+
+        assertThat(resolver.resolve(NS, SERVICE)).isEmpty();
     }
 
     @Test

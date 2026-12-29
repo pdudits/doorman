@@ -21,6 +21,7 @@ import io.fabric8.kubernetes.api.model.EndpointsBuilder;
 import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
 import io.fabric8.kubernetes.api.model.OwnerReferenceBuilder;
+import io.fabric8.kubernetes.api.model.Service;
 import io.fabric8.kubernetes.api.model.discovery.v1.EndpointSlice;
 import io.fabric8.kubernetes.api.model.discovery.v1.EndpointSliceBuilder;
 import io.fabric8.kubernetes.api.model.networking.v1.Ingress;
@@ -127,6 +128,12 @@ class KubernetesClientFacade implements KubernetesFacade {
     public Optional<Ingress> getIngress(String namespace, String name) {
         return Optional.ofNullable(
                 client.network().v1().ingresses().inNamespace(namespace).withName(name).get());
+    }
+
+    @Override
+    public Optional<Service> getService(String namespace, String name) {
+        return Optional.ofNullable(
+                client.services().inNamespace(namespace).withName(name).get());
     }
 
     @Override

@@ -17,6 +17,7 @@ package io.zeromagic.doorman.kubernetes;
 
 import io.fabric8.kubernetes.api.model.Endpoints;
 import io.fabric8.kubernetes.api.model.HasMetadata;
+import io.fabric8.kubernetes.api.model.Service;
 import io.fabric8.kubernetes.api.model.discovery.v1.EndpointSlice;
 import io.fabric8.kubernetes.api.model.networking.v1.Ingress;
 import io.fabric8.kubernetes.client.informers.ResourceEventHandler;
@@ -41,6 +42,9 @@ public interface KubernetesFacade extends DeploymentStateReader, ScalingPolicySt
 
     /** Fetch an Ingress resource by namespace and name. Returns empty if not found. */
     Optional<Ingress> getIngress(String namespace, String name);
+
+    /** Fetch a Service resource by namespace and name. Returns empty if not found. */
+    Optional<Service> getService(String namespace, String name);
 
     void addEndpointSubset(Endpoints newObj, String ip, int port);
 

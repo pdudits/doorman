@@ -16,6 +16,7 @@
 package io.zeromagic.doorman.traffic;
 
 import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
+import io.fabric8.kubernetes.api.model.ServiceBuilder;
 import io.fabric8.kubernetes.api.model.apps.Deployment;
 import io.fabric8.kubernetes.api.model.apps.DeploymentBuilder;
 import io.fabric8.kubernetes.api.model.networking.v1.IngressBuilder;
@@ -294,7 +295,55 @@ class IdleDetectorTest {
                 .isInstanceOf(ServiceState.ScalingDown.class);
     }
 
+    @Test
+    void namedPort_usedForMetricsLookupAndIdleDetection() {
+        var namedFacade = new TestKubernetesFacade();
+        var service = new ServiceBuilder()
+                .withNewMetadata().withNamespace(NS).withName(SVC).endMetadata()
+                .withNewSpec()
+                    .addNewPort().withName("http").withPort(PORT).endPort()
+                .endSpec()
+                .build();
+        namedFacade.stubService(service);
+        namedFacade.stubIngress(ingressWithNamedPort(INGRESS, SVC, "http"));
+
+        var res = new TraefikServiceNameResolver(namedFacade);
+        var pol = policy(SVC, INGRESS, DEPLOY);
+        res.onPolicyAdded(pol);
+        res.onServiceChanged(service);
+        registry.onPolicyAdded(pol);
+
+        var det = new IdleDetector(null, res, registry,
+                new TraefikConfig.Direct("http://fake", "5m", "15s"), clock);
+
+        String resolvedLabel = NS + "-" + SVC + "-" + PORT + "@kubernetes";
+        det.evaluateAll(Map.of(resolvedLabel, 10.0)); // baseline
+        det.evaluateAll(Map.of(resolvedLabel, 10.0)); // idle since now
+        clock.advance(TIMEOUT);
+        det.evaluateAll(Map.of(resolvedLabel, 10.0));
+
+        assertThat(registry.byServiceName(NS, SVC).orElseThrow().currentState())
+                .as("metrics for named Ingress port should drive idle detection")
+                .isInstanceOf(ServiceState.ScalingDown.class);
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
+
+    private static io.fabric8.kubernetes.api.model.networking.v1.Ingress ingressWithNamedPort(
+            String name, String svc, String portName) {
+        return new IngressBuilder()
+                .withNewMetadata().withNamespace(NS).withName(name).endMetadata()
+                .withNewSpec()
+                    .addNewRule().withNewHttp()
+                        .addNewPath().withPathType("Prefix").withPath("/")
+                            .withNewBackend().withNewService()
+                                .withName(svc).withNewPort().withName(portName).endPort()
+                            .endService().endBackend()
+                        .endPath()
+                    .endHttp().endRule()
+                .endSpec()
+                .build();
+    }
 
     private static Deployment deployment(long generation, long observedGeneration,
                                         int replicas, int updatedReplicas, int readyReplicas) {
