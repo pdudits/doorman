@@ -87,7 +87,7 @@ class DeployedHappyPathE2EIT {
 
         // ── Phase 3: Scale-down — Doorman detects idle and scales to 0 ─────────
         LOG.info("=== Phase 3: Waiting for ScaledDown (idle timeout=10s) ===");
-        DOORMAN.awaitScalingPolicyPhase(ns, policyName, ScalingPolicyPhase.ScaledDown, 60);
+        DOORMAN.awaitScalingPolicyPhase(ns, policyName, ScalingPolicyPhase.ScaledDown, 90);
         DOORMAN.awaitDeploymentReplicas(ns, appName, 0, 15);
         LOG.info("Echo deployment scaled to 0, Doorman registered as endpoint");
 

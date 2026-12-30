@@ -111,6 +111,7 @@ public class DeployedDoormanExtension extends TestClusterExtension {
                                             "--traefik-namespace=kube-system",
                                             "--traefik-label-selector=app.kubernetes.io/name=traefik",
                                             "--idle-timeout=" + idleTimeout,
+                                            "--metrics-poll-interval=2s",
                                             "--scale-up-timeout=30s",
                                             "--disable-legacy-endpoints"
                                         )
